@@ -1,0 +1,1 @@
+Placeholder so that go:embed (web/embed.go) finds a directory even without a built UI, so go vet and go test work on a fresh clone. It is in web/public too, so that a build keeps it. Build the UI: make web
