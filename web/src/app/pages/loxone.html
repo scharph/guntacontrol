@@ -87,15 +87,25 @@
   <h3>5 · Kanal-Schlüssel ({{ channels().length }})</h3>
   <p class="muted">Diese Schlüssel aus dem aktuellen Snapshot als Befehlserkennung
      verwenden (mit <code>=</code>).</p>
+  @if (hiddenCount()) {
+    <p class="muted">{{ hiddenCount() }} Kanäle sind ausgeblendet und fehlen in
+       <code>/loxone/status</code> und im UDP-Push (<code>loxone.hide</code> /
+       <code>loxone.hideUnconnected</code> in der Konfiguration).</p>
+  }
   <div class="scroll">
     <table>
-      <thead><tr><th>Loxone-Schlüssel</th><th>Kanal</th><th>Einheit</th></tr></thead>
+      <thead><tr><th>Loxone-Schlüssel</th><th>Kanal</th><th>Einheit</th><th>Loxone</th></tr></thead>
       <tbody>
         @for (c of channels(); track c.name) {
-          <tr>
+          <tr [class.hidden-ch]="c.hidden">
             <td><code>{{ c.key }}</code></td>
             <td>{{ c.name }}</td>
             <td class="muted">{{ c.unit }}</td>
+            <td>
+              @if (c.hidden) {
+                <span class="badge" title="Nicht in /loxone/status und UDP enthalten">ausgeblendet</span>
+              }
+            </td>
           </tr>
         }
       </tbody>

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"guntacontrol/internal/boiler"
 	"guntacontrol/internal/loxone"
 	"guntacontrol/internal/store"
 )
@@ -26,6 +27,25 @@ func (s *Server) registerLoxone(mux *http.ServeMux) {
 	mux.HandleFunc("/loxone/template", s.handleLoxoneTemplate)
 }
 
+// loxoneFilter is the configured set of channels left out of the Loxone output.
+func (s *Server) loxoneFilter() loxone.Filter {
+	hide, unconnected := s.settings.LoxoneHide()
+	return loxone.Filter{Hide: hide, HideUnconnected: unconnected}
+}
+
+// loxoneHidden lists the names of the given channels hidden from Loxone, so the UI
+// can mark them in its key table.
+func (s *Server) loxoneHidden(vals []boiler.Value) []string {
+	f := s.loxoneFilter()
+	hidden := []string{}
+	for _, v := range vals {
+		if loxone.Key(v.Name) != "" && f.Hidden(v) {
+			hidden = append(hidden, v.Name)
+		}
+	}
+	return hidden
+}
+
 func (s *Server) handleLoxoneStatus(w http.ResponseWriter, r *http.Request) {
 	snap := s.poller.Snapshot()
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -42,9 +62,10 @@ func (s *Server) handleLoxoneStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	fmt.Fprintf(w, "readonly=%d\n", ro)
 
+	f := s.loxoneFilter()
 	for _, v := range snap.Values {
 		key := loxone.Key(v.Name)
-		if key == "" {
+		if key == "" || f.Hidden(v) {
 			continue
 		}
 		fmt.Fprintf(w, "%s=%s\n", key, loxone.Value(v.Value))

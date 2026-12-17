@@ -7,7 +7,10 @@ import (
 	"io/fs"
 )
 
-//go:embed all:dist/web/browser
+// The pattern is the whole dist dir (kept in git via dist/.gitkeep) so a fresh clone
+// compiles before the UI is built; the server then just has no UI files to serve.
+//
+//go:embed all:dist
 var dist embed.FS
 
 // FS returns the UI files rooted at the app shell (index.html).

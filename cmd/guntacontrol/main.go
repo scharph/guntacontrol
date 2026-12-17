@@ -78,7 +78,9 @@ func run(cfgPath, dataDirOverride string) error {
 
 	// Optional UDP push to a Loxone Miniserver on every poll.
 	if cfg.Loxone.UDP != "" {
-		if u, err := loxone.NewUDP(cfg.Loxone.UDP); err != nil {
+		if u, err := loxone.NewUDP(cfg.Loxone.UDP, loxone.Filter{
+			Hide: cfg.Loxone.Hide, HideUnconnected: cfg.Loxone.HideUnconnected,
+		}); err != nil {
 			log.Printf("loxone-udp: disabled (%v)", err)
 		} else {
 			poller.AddSink(u)

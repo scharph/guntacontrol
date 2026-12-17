@@ -87,6 +87,23 @@ geringere Last.
 Die Daten werden auf Pakete < 1200 Byte aufgeteilt, ohne eine `Schlüssel=Wert`-Zeile
 zu zerreißen.
 
+### Nicht angeschlossene Fühler ausblenden
+
+Nicht angeschlossene Fühler/Heizkreise meldet der Kessel mit Platzhalterwerten
+(z. B. `Puffermitte=120`, `Warmwasser2=-20`, `PufferT5=-100`, `RaumtempHK6=-9`). Damit
+sie nicht als Messwerte in Loxone landen, lassen sie sich aus `/loxone/status` und dem
+UDP-Push herausnehmen:
+
+```yaml
+loxone:
+  hide: [Puffermitte, Warmwasser1, VorlaufIst8]  # Schlüssel oder Kanalname
+  hideUnconnected: true  # Platzhalter (Puffer/Warmwasser/Vorlauf 120, -20, -100 °C; Raumtemp -9 °C)
+```
+
+Mehrdeutige Werte (z. B. `VorlaufIst…=67`) erkennt `hideUnconnected` nicht – solche Kanäle
+in `hide` eintragen. Die Web-UI (Loxone → Kanal-Schlüssel) markiert ausgeblendete Kanäle.
+`/loxone/get` liefert weiterhin jeden Kanal.
+
 ---
 
 ## 4. Steuern – Virtueller Ausgang

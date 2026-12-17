@@ -23,7 +23,9 @@ guntacontrol.db
 # --- build output, deps, binaries ---
 /bin/
 web/node_modules/
-web/dist/
+web/dist/*
+# placeholder so `go build`/`go test` work on a fresh clone without the UI build
+!web/dist/.gitkeep
 web/.angular/
 *.exe
 *.exe~

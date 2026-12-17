@@ -53,12 +53,16 @@ export class LoxonePage {
   ];
 
   /** Live channel keys (as Loxone would see them) from the current snapshot. */
-  protected readonly channels = computed(() =>
-    this.boiler
+  protected readonly channels = computed(() => {
+    const hidden = new Set(this.boiler.loxoneHidden());
+    return this.boiler
       .values()
-      .map((v) => ({ key: loxKey(v.name), name: v.name, unit: v.unit }))
-      .filter((c) => c.key),
-  );
+      .map((v) => ({ key: loxKey(v.name), name: v.name, unit: v.unit, hidden: hidden.has(v.name) }))
+      .filter((c) => c.key);
+  });
+
+  /** Number of channels left out of the Loxone output. */
+  protected readonly hiddenCount = computed(() => this.channels().filter((c) => c.hidden).length);
 
   protected copy(text: string): void {
     navigator.clipboard?.writeText(text).catch(() => {});

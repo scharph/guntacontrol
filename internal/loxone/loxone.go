@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -47,23 +48,73 @@ func Value(v any) string {
 	}
 }
 
+// placeholders are the readings the boiler reports for a sensor or circuit that is not
+// connected, by Loxone-key prefix of the °C channel they apply to.
+var placeholders = []struct {
+	prefix string
+	vals   []float64
+}{
+	{"Puffer", []float64{120, -20, -100}},
+	{"Warmwasser", []float64{120, -20, -100}},
+	{"Zusatzwarmw", []float64{120, -20, -100}},
+	{"VorlaufIst", []float64{120, -20, -100}},
+	{"Raumtemp", []float64{-9}},
+}
+
+// Unconnected reports whether v is a known placeholder of a not-connected sensor
+// (e.g. Puffermitte=120, Warmwasser2=-20, RaumtempHK6=-9). Ambiguous values such as
+// VorlaufIst=67 are not matched; list those in Filter.Hide instead.
+func Unconnected(v boiler.Value) bool {
+	f, ok := v.Value.(float64)
+	if !ok || v.Unit != "°C" {
+		return false
+	}
+	key := Key(v.Name)
+	for _, p := range placeholders {
+		if strings.HasPrefix(key, p.prefix) {
+			return slices.Contains(p.vals, f)
+		}
+	}
+	return false
+}
+
+// Filter selects the channels left out of the Loxone output (/loxone/status, UDP).
+type Filter struct {
+	// Hide lists channels by Loxone key or channel name (case-insensitive).
+	Hide []string
+	// HideUnconnected also drops channels currently reading a placeholder value.
+	HideUnconnected bool
+}
+
+// Hidden reports whether v is left out of the Loxone output.
+func (f Filter) Hidden(v boiler.Value) bool {
+	key := Key(v.Name)
+	for _, h := range f.Hide {
+		if strings.EqualFold(h, key) || strings.EqualFold(h, v.Name) {
+			return true
+		}
+	}
+	return f.HideUnconnected && Unconnected(v)
+}
+
 // UDP pushes the current channel values to a Loxone Miniserver as UDP datagrams of
 // plain "Key=Value" text. It implements service.SampleSink, so the poller feeds it on
 // every successful poll.
 type UDP struct {
-	conn net.Conn
+	conn   net.Conn
+	filter Filter
 }
 
 // udpMaxPayload keeps each datagram within a typical MTU; lines never straddle packets
 // so every "Key=Value" marker stays intact for Loxone.
 const udpMaxPayload = 1200
 
-func NewUDP(addr string) (*UDP, error) {
+func NewUDP(addr string, f Filter) (*UDP, error) {
 	conn, err := net.Dial("udp", addr)
 	if err != nil {
 		return nil, err
 	}
-	return &UDP{conn: conn}, nil
+	return &UDP{conn: conn, filter: f}, nil
 }
 
 func (u *UDP) Add(ts time.Time, vals []boiler.Value) {
@@ -72,7 +123,7 @@ func (u *UDP) Add(ts time.Time, vals []boiler.Value) {
 	lines = append(lines, "updated="+strconv.FormatInt(ts.Unix(), 10))
 	for _, v := range vals {
 		key := Key(v.Name)
-		if key == "" {
+		if key == "" || u.filter.Hidden(v) {
 			continue
 		}
 		lines = append(lines, key+"="+Value(v.Value))
