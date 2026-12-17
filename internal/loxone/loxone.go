@@ -67,15 +67,12 @@ func NewUDP(addr string) (*UDP, error) {
 }
 
 func (u *UDP) Add(ts time.Time, vals []boiler.Value) {
-	lines := make([]string, 0, len(vals)+2)
+	entries := Entries(vals)
+	lines := make([]string, 0, len(entries)+2)
 	lines = append(lines, "online=1")
 	lines = append(lines, "updated="+strconv.FormatInt(ts.Unix(), 10))
-	for _, v := range vals {
-		key := Key(v.Name)
-		if key == "" {
-			continue
-		}
-		lines = append(lines, key+"="+Value(v.Value))
+	for _, e := range entries {
+		lines = append(lines, e.Key+"="+e.Value)
 	}
 	u.flush(lines)
 }
