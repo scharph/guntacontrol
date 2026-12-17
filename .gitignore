@@ -23,7 +23,14 @@ guntacontrol.db
 # --- build output, deps, binaries ---
 /bin/
 web/node_modules/
-web/dist/
+# web/dist is built, except a placeholder so that go:embed (web/embed.go) and
+# with it go vet / go test work on a fresh clone without building the UI
+web/dist/*
+!web/dist/web/
+web/dist/web/*
+!web/dist/web/browser/
+web/dist/web/browser/*
+!web/dist/web/browser/placeholder.txt
 web/.angular/
 *.exe
 *.exe~
