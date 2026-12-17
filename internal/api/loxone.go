@@ -42,12 +42,8 @@ func (s *Server) handleLoxoneStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	fmt.Fprintf(w, "readonly=%d\n", ro)
 
-	for _, v := range snap.Values {
-		key := loxone.Key(v.Name)
-		if key == "" {
-			continue
-		}
-		fmt.Fprintf(w, "%s=%s\n", key, loxone.Value(v.Value))
+	for _, l := range loxone.Lines(snap.Values) {
+		fmt.Fprintf(w, "%s=%s\n", l.Key, l.Value)
 	}
 	for _, k := range s.insightKPIs() {
 		fmt.Fprintf(w, "%s=%s\n", k.Key, loxone.Value(k.Value))
@@ -62,9 +58,16 @@ func (s *Server) handleLoxoneGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	want := strings.ToLower(name)
-	for _, v := range s.poller.Snapshot().Values {
-		if strings.EqualFold(v.Name, name) || strings.ToLower(loxone.Key(v.Name)) == want {
+	vals := s.poller.Snapshot().Values
+	for _, v := range vals {
+		if strings.EqualFold(v.Name, name) {
 			fmt.Fprint(w, loxone.Value(v.Value))
+			return
+		}
+	}
+	for _, l := range loxone.Lines(vals) {
+		if strings.ToLower(l.Key) == want {
+			fmt.Fprint(w, l.Value)
 			return
 		}
 	}

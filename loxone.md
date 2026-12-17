@@ -69,6 +69,67 @@ Ein einziges Auslesen füllt so beliebig viele Eingänge – effizient.
 > `http://<SERVER>/loxone/get?name=Kesseltemperatur` liefert nur die nackte Zahl
 > `72.3`. Praktisch, wenn du nur wenige Werte brauchst.
 
+### Numerische Codes für Betrieb und Programme
+
+Die Befehlserkennung `Schlüssel=\v` liest nur **Zahlen**. Kesselzustand und Programme
+liefert der Kessel aber als Text (`Betrieb=REGELUNG`, `Programm=NORMAL`,
+`ProgammHK4=HEIZEN`). Deshalb gibt der Server zu jedem vorhandenen dieser Kanäle
+zusätzlich einen `…Code`-Schlüssel aus; die Textzeilen bleiben unverändert:
+
+```
+Betrieb=REGELUNG
+BetriebCode=3
+Programm=NORMAL
+ProgrammCode=1
+ProgammHK4=HEIZEN
+ProgrammHK4=HEIZEN
+ProgrammHK4Code=2
+ProgammHK0=0
+ProgrammHK0=0
+ProgrammHK0Code=0
+```
+
+**`BetriebCode`** (nur Textwerte):
+
+| Code | Betrieb |
+|------|---------|
+| 0 | AUS |
+| 1 | START |
+| 2 | ZÜNDUNG |
+| 3 | REGELUNG |
+| 4 | NACHLAUF |
+| 5 | STÖRUNG |
+
+**`ProgrammCode`** – dieselben Werte wie beim Schreiben mit `PR001` (Abschnitt 4):
+0 AUS, 1 NORMAL, 2 WARMWASSER, 3 HEIZEN, 4 ABSENKEN, 5 ABSENKEN BIS,
+6 WW Nachladen bzw. WW Nachlauf, 7 ROSTREINIGUNG, 8 HANDBETRIEB.
+
+**`ProgrammHK<n>Code`** – dieselben Werte wie beim Schreiben mit `HK<n>01`:
+0 AUS, 1 NORMAL, 2 HEIZEN, 3 ABSENKEN, 4 ABSENKEN BIS.
+Achtung: `HEIZEN` ist beim Hauptprogramm `3`, beim Heizkreis `2`.
+
+Regeln:
+
+- Groß-/Kleinschreibung und Leerzeichen am Rand des Textes spielen keine Rolle.
+  Bei Programmen gelten auch Zahlen (`0` … `8` bzw. `0` … `4`), z. B. `ProgammHK0=0`.
+- **`-1`** = unbekannter oder ungültiger Wert (neue Gerätebezeichnung, leer, Bruchzahl,
+  außerhalb des Bereichs). Der Server protokolliert dann Kanal und Rohwert im Log.
+- **Alias:** Der Kessel nennt die Heizkreiskanäle `ProgammHK<n>` (Tippfehler). Für
+  HK0 … HK8 gibt der Server zusätzlich `ProgrammHK<n>` mit demselben Wert aus.
+  Liefert der Kessel beide Schreibweisen, zählt für den Code die korrekte.
+- Codes gibt es nur für vorhandene Kanäle; fehlt ein Heizkreis, fehlt auch sein Code.
+
+Die Codes gelten überall: `/loxone/status`, `/loxone/get` und UDP-Push.
+
+- **Status + Befehlserkennung:** Befehl mit Befehlserkennung `ProgrammHK4Code=\v`
+  (oder `BetriebCode=\v`, `ProgrammCode=\v`).
+- **Einzelabfrage:** `http://<SERVER>/loxone/get?name=ProgrammHK4Code` liefert `2`
+  (auch `-1` mit HTTP 200; fehlender Kanal → HTTP 404).
+- **UDP:** dieselbe Befehlserkennung wie beim HTTP-Eingang (Abschnitt 3).
+
+So kann Loxone den aktuellen Modus mit dem gewünschten vergleichen und nur bei
+Abweichung `/loxone/set` senden (z. B. `ProgrammHK4Code` ≠ 1 → `syn=HK401&value=1`).
+
 ---
 
 ## 3. Werte lesen – Virtueller UDP Eingang (Push, empfohlen bei vielen Werten)
@@ -203,7 +264,9 @@ Vollständige Liste live unter `http://<SERVER>/loxone`.
 | `VorlaufIst2` / `VorlaufSoll2` | Heizkreis 2 Vorlauf Ist/Soll °C |
 | `RaumtempHK0` / `RaumtempHK1` / `RaumtempHK2` | Raumtemperaturen Heizkreise °C |
 | `Heizkreis0` / `Heizkreis1` / `Heizkreis2` | Heizkreispumpe EIN(1)/AUS(0) |
-| `Programm` | aktiver Betriebsmodus (Text) |
+| `Programm` / `ProgrammCode` | aktiver Betriebsmodus (Text / Code wie `PR001`) |
+| `Betrieb` / `BetriebCode` | Kesselzustand (Text / Code, siehe 2) |
+| `ProgrammHK0` … / `ProgrammHK0Code` … | Heizkreisprogramm (Text / Code wie `HK001`) |
 | `Kesselfreigabe` | Kesselfreigabe |
 | `Fuellstand` | Pellet-Füllstand % |
 | `Stoerung0` / `Stoerung1` | Störung aktiv (1/0) |

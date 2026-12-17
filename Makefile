@@ -24,4 +24,4 @@ dev:
 	cd web && npx ng serve
 
 clean:
-	rm -rf bin web/dist
+	rm -rf bin web/dist/web

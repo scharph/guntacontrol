@@ -91,13 +91,54 @@
     <table>
       <thead><tr><th>Loxone-Schlüssel</th><th>Kanal</th><th>Einheit</th></tr></thead>
       <tbody>
-        @for (c of channels(); track c.name) {
+        @for (c of channels(); track c.key) {
           <tr>
             <td><code>{{ c.key }}</code></td>
-            <td>{{ c.name }}</td>
+            <td>
+              {{ c.name }}
+              @if (c.code) {
+                <button class="link small" (click)="showCodes(c.code)">Codes</button>
+              }
+            </td>
             <td class="muted">{{ c.unit }}</td>
           </tr>
         }
+      </tbody>
+    </table>
+  </div>
+
+  <h4 id="codes">Codes für Betrieb und Programme</h4>
+  <p class="muted">Loxone liest mit <code>Schlüssel=\v</code> nur Zahlen. Deshalb gibt es zu
+     den Textkanälen zusätzlich <code>…Code</code>-Schlüssel (ohne Einheit). Die Programm-Codes
+     entsprechen den Werten für <code>/loxone/set</code>. Der falsch geschriebene Kanal
+     <code>ProgammHK&lt;n&gt;</code> erscheint zusätzlich als <code>ProgrammHK&lt;n&gt;</code>.
+     Unbekannter Wert → <code>-1</code> (mit Logeintrag am Server).</p>
+  <div class="codes">
+    <table id="codes-betrieb">
+      <thead><tr><th>BetriebCode</th><th>Betrieb</th></tr></thead>
+      <tbody>
+        @for (m of betriebCodes; track m.value) {
+          <tr><td class="r">{{ m.value }}</td><td>{{ m.label }}</td></tr>
+        }
+        <tr><td class="r">-1</td><td class="muted">unbekannt</td></tr>
+      </tbody>
+    </table>
+    <table id="codes-programm">
+      <thead><tr><th>ProgrammCode</th><th>Programm (PR001)</th></tr></thead>
+      <tbody>
+        @for (m of programModes; track m.value) {
+          <tr><td class="r">{{ m.value }}</td><td>{{ m.value === 6 ? 'WW Nachladen / WW Nachlauf' : m.label }}</td></tr>
+        }
+        <tr><td class="r">-1</td><td class="muted">unbekannt</td></tr>
+      </tbody>
+    </table>
+    <table id="codes-heizkreis">
+      <thead><tr><th>ProgrammHK&lt;n&gt;Code</th><th>Heizkreis (HK&lt;n&gt;01)</th></tr></thead>
+      <tbody>
+        @for (m of circuitModes; track m.value) {
+          <tr><td class="r">{{ m.value }}</td><td>{{ m.label }}</td></tr>
+        }
+        <tr><td class="r">-1</td><td class="muted">unbekannt</td></tr>
       </tbody>
     </table>
   </div>

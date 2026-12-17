@@ -23,7 +23,8 @@ guntacontrol.db
 # --- build output, deps, binaries ---
 /bin/
 web/node_modules/
-web/dist/
+web/dist/*
+!web/dist/.gitkeep
 web/.angular/
 *.exe
 *.exe~

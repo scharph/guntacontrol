@@ -70,12 +70,8 @@ func (u *UDP) Add(ts time.Time, vals []boiler.Value) {
 	lines := make([]string, 0, len(vals)+2)
 	lines = append(lines, "online=1")
 	lines = append(lines, "updated="+strconv.FormatInt(ts.Unix(), 10))
-	for _, v := range vals {
-		key := Key(v.Name)
-		if key == "" {
-			continue
-		}
-		lines = append(lines, key+"="+Value(v.Value))
+	for _, l := range Lines(vals) {
+		lines = append(lines, l.Key+"="+l.Value)
 	}
 	u.flush(lines)
 }
