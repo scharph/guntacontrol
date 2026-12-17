@@ -3,6 +3,7 @@
 package loxone
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"net"
@@ -47,30 +48,64 @@ func Value(v any) string {
 	}
 }
 
+// Health derives Loxone's status from a poller snapshot: age is the whole seconds since
+// the last successful poll (-1 if there was none yet), and online is 1 only if the
+// latest poll succeeded and the data is at most maxAge old — so a hung poller with
+// frozen values reads as offline.
+func Health(snap boiler.Snapshot, now time.Time, maxAge time.Duration) (online int, age int64) {
+	if snap.LastOK.IsZero() {
+		return 0, -1
+	}
+	d := max(now.Sub(snap.LastOK), 0)
+	if snap.Err == "" && d <= maxAge {
+		online = 1
+	}
+	return online, int64(d / time.Second)
+}
+
 // UDP pushes the current channel values to a Loxone Miniserver as UDP datagrams of
-// plain "Key=Value" text. It implements service.SampleSink, so the poller feeds it on
-// every successful poll.
+// plain "Key=Value" text. Run sends the poller's snapshot on a fixed interval, so the
+// Miniserver keeps receiving online/age even when polling fails or hangs.
 type UDP struct {
-	conn net.Conn
+	conn   net.Conn
+	maxAge time.Duration
 }
 
 // udpMaxPayload keeps each datagram within a typical MTU; lines never straddle packets
 // so every "Key=Value" marker stays intact for Loxone.
 const udpMaxPayload = 1200
 
-func NewUDP(addr string) (*UDP, error) {
+// NewUDP dials addr; maxAge is the data age after which online=0 is sent.
+func NewUDP(addr string, maxAge time.Duration) (*UDP, error) {
 	conn, err := net.Dial("udp", addr)
 	if err != nil {
 		return nil, err
 	}
-	return &UDP{conn: conn}, nil
+	return &UDP{conn: conn, maxAge: maxAge}, nil
 }
 
-func (u *UDP) Add(ts time.Time, vals []boiler.Value) {
-	lines := make([]string, 0, len(vals)+2)
-	lines = append(lines, "online=1")
-	lines = append(lines, "updated="+strconv.FormatInt(ts.Unix(), 10))
-	for _, v := range vals {
+// Run pushes snap() every interval until ctx is cancelled.
+func (u *UDP) Run(ctx context.Context, interval time.Duration, snap func() boiler.Snapshot) {
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-t.C:
+			u.Push(snap(), now)
+		}
+	}
+}
+
+// Push sends one snapshot with its online/age status as of now.
+func (u *UDP) Push(snap boiler.Snapshot, now time.Time) {
+	online, age := Health(snap, now, u.maxAge)
+	lines := make([]string, 0, len(snap.Values)+3)
+	lines = append(lines, "online="+strconv.Itoa(online))
+	lines = append(lines, "age="+strconv.FormatInt(age, 10))
+	lines = append(lines, "updated="+strconv.FormatInt(snap.Updated.Unix(), 10))
+	for _, v := range snap.Values {
 		key := Key(v.Name)
 		if key == "" {
 			continue

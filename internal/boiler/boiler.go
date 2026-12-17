@@ -19,6 +19,9 @@ type Snapshot struct {
 	Updated time.Time `json:"updated"`
 	Err     string    `json:"error,omitempty"`
 	Values  []Value   `json:"values"`
+	// LastOK is the time of the last successful poll (zero if none yet); it survives
+	// failed polls so consumers can tell how old the data is.
+	LastOK time.Time `json:"-"`
 }
 
 // ---- time programs (Uhrenprogramme) ----

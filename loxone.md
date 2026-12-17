@@ -24,6 +24,7 @@ device:
 allowWrite: true         # ohne das sind alle Schreibbefehle gesperrt
 loxone:
   udp: <MINISERVER>:7000 # optionaler UDP-Push (siehe 3); weglassen = nur HTTP-Polling
+  # maxAgeSeconds: 30   # online=0 ab diesem Datenalter; Default 3× pollSeconds
 ```
 
 Das Web-UI ist ins Programm eingebettet; Verlauf und Audit-Log liegen in der
@@ -41,6 +42,7 @@ Der Endpoint `/loxone/status` liefert alle Kanäle als `Schlüssel=Wert`-Zeilen:
 
 ```
 online=1
+age=4
 updated=1792589360
 readonly=0
 Aussentemperatur=18.4
@@ -73,7 +75,7 @@ Ein einziges Auslesen füllt so beliebig viele Eingänge – effizient.
 
 ## 3. Werte lesen – Virtueller UDP Eingang (Push, empfohlen bei vielen Werten)
 
-Mit `loxone.udp: <MINISERVER>:7000` schickt der Server bei **jedem Poll** dieselben
+Mit `loxone.udp: <MINISERVER>:7000` schickt der Server **einmal pro Poll-Intervall** dieselben
 `Schlüssel=Wert`-Zeilen als UDP-Datagramme an den Miniserver. Kein Polling nötig,
 geringere Last.
 
@@ -208,7 +210,9 @@ Vollständige Liste live unter `http://<SERVER>/loxone`.
 | `Fuellstand` | Pellet-Füllstand % |
 | `Stoerung0` / `Stoerung1` | Störung aktiv (1/0) |
 | `Betriebszeit` / `Servicezeit` | Betriebs-/Servicestunden |
-| `online` | 1 = letzter Poll erfolgreich |
+| `online` | 1 = letzter Poll erfolgreich **und** Daten nicht älter als `loxone.maxAgeSeconds` (Default 3× `pollSeconds`); 0 = Kessel nicht erreichbar oder Daten eingefroren |
+| `age` | Sekunden seit dem letzten erfolgreichen Poll (`-1` = noch keiner) |
+| `updated` | Unix-Zeit des letzten Poll-Versuchs |
 | `readonly` | 1 = Schreibschutz aktiv |
 
 ---

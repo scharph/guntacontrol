@@ -23,7 +23,13 @@ guntacontrol.db
 # --- build output, deps, binaries ---
 /bin/
 web/node_modules/
-web/dist/
+web/dist/*
+# keep an empty placeholder so `go build`/`go vet` work without `make web`
+!web/dist/web/
+web/dist/web/*
+!web/dist/web/browser/
+web/dist/web/browser/*
+!web/dist/web/browser/.gitkeep
 web/.angular/
 *.exe
 *.exe~

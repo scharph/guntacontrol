@@ -64,6 +64,7 @@ es gibt keine Einzel-Flags mehr. Nur `--config <datei>`, `--data <verzeichnis>` 
 | `readOnly` | `true` | Schreibschutz (im UI umschaltbar, wird zurückgeschrieben) |
 | `overview.circuits` | aktive | welche Heizkreise (HK0–HK8) gezeigt werden; leer = nur aktive (konfigurierte, `HPx02 ≠ Kein`) |
 | `loxone.udp` | – | UDP-Push an einen Loxone Miniserver (`host:port`) |
+| `loxone.maxAgeSeconds` | 3× `pollSeconds` | ab diesem Datenalter meldet Loxone `online=0` (größer als `pollSeconds` wählen) |
 
 Der Schlüssel wird nie im Repo gespeichert: `guntacontrol.yaml` ist gitignored.
 Alternativ füllt die Umgebungsvariable `GUNTAMATIC_WRITE_KEY` den Key, falls

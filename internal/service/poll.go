@@ -66,11 +66,11 @@ func (p *Poller) Run(ctx context.Context) {
 func (p *Poller) pollOnce(ctx context.Context) {
 	vals, err := p.src.Poll(ctx)
 	if err != nil {
-		p.store(boiler.Snapshot{Updated: time.Now(), Err: err.Error()})
+		p.store(boiler.Snapshot{Updated: time.Now(), Err: err.Error(), LastOK: p.Snapshot().LastOK})
 		return
 	}
 	now := time.Now()
-	p.store(boiler.Snapshot{Updated: now, Values: vals})
+	p.store(boiler.Snapshot{Updated: now, Values: vals, LastOK: now})
 	for _, sink := range p.sinks {
 		sink.Add(now, vals)
 	}

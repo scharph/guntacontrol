@@ -37,3 +37,4 @@ pellets:
 
 loxone:
   udp: ""              # push live values to a Loxone Miniserver (host:port), empty = off
+  # maxAgeSeconds: 30   # online=0 once data is older than this; default 3× pollSeconds
