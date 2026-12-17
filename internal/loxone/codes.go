@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -39,10 +40,11 @@ var CircuitCodes = [][]string{
 const maxCircuit = 8
 
 // Entries renders the channels as Loxone lines: every original channel, then the
-// numeric codes (BetriebCode, ProgrammCode, ProgrammHK<n>Code) and the correctly
-// spelled alias ProgrammHK<n> for the device's "ProgammHK<n>". Derived keys are only
-// added for channels that exist and never duplicate an existing key. HTTP and UDP
-// share this so both surfaces expose the same keys.
+// numeric codes (BetriebCode, ProgrammCode, ProgrammHK<n>Code, StoerungAktiv,
+// StoerungCode) and the correctly spelled alias ProgrammHK<n> for the device's
+// "ProgammHK<n>". Derived keys are only added for channels that exist and never
+// duplicate an existing key. HTTP and UDP share this so both surfaces expose the same
+// keys.
 func Entries(vals []boiler.Value) []Entry {
 	out := make([]Entry, 0, len(vals)+4)
 	raw := map[string]any{}
@@ -85,7 +87,48 @@ func Entries(vals []boiler.Value) []Entry {
 			}
 		}
 	}
+	if aktiv, faultCode := stoerung(raw); aktiv != "" {
+		add("StoerungAktiv", aktiv)
+		add("StoerungCode", faultCode)
+	}
 	return out
+}
+
+// faultNumber finds the first number in a fault text ("F 123 ..." -> 123).
+var faultNumber = regexp.MustCompile(`\d+`)
+
+// stoerung derives StoerungAktiv and StoerungCode from Stoerung0/Stoerung1: "0"/"0"
+// without a fault, "1"/<n> with the first number in the first fault text that has one
+// (Stoerung0 first), "1"/"-1" for a fault without a recognisable code. Empty texts and
+// a numeric 0 count as no fault. Both are "" if neither channel exists.
+func stoerung(raw map[string]any) (aktiv, faultCode string) {
+	present, active, found := false, false, false
+	for _, ch := range []string{"Stoerung0", "Stoerung1"} {
+		v, ok := raw[ch]
+		if !ok {
+			continue
+		}
+		present = true
+		s := strings.TrimSpace(Value(v))
+		if s == "" || s == "0" {
+			continue
+		}
+		active = true
+		if found {
+			continue
+		}
+		faultCode = "-1"
+		if n, err := strconv.Atoi(faultNumber.FindString(s)); err == nil {
+			faultCode, found = strconv.Itoa(n), true
+		}
+	}
+	switch {
+	case !present:
+		return "", ""
+	case active:
+		return "1", faultCode
+	}
+	return "0", "0"
 }
 
 // code returns the table index for a channel value as text, or "-1" (and a log line)

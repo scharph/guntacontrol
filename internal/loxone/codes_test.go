@@ -248,3 +248,51 @@ func TestUDPAddSendsEntries(t *testing.T) {
 		t.Errorf("missing log for unknown program: %q", buf.String())
 	}
 }
+
+func TestStoerung(t *testing.T) {
+	tests := []struct {
+		name        string
+		vals        []boiler.Value
+		aktiv, code string
+	}{
+		{"both empty", []boiler.Value{{Name: "Stoerung0", Value: ""}, {Name: "Stoerung1", Value: ""}}, "0", "0"},
+		{"blank and nil", []boiler.Value{{Name: "Stoerung0", Value: "  "}, {Name: "Stoerung1", Value: nil}}, "0", "0"},
+		{"code in Stoerung0", []boiler.Value{{Name: "Stoerung0", Value: "F 123 Zündung fehlgeschlagen"}, {Name: "Stoerung1", Value: ""}}, "1", "123"},
+		{"code without space", []boiler.Value{{Name: "Stoerung0", Value: "F123"}}, "1", "123"},
+		{"code in Stoerung1", []boiler.Value{{Name: "Stoerung0", Value: ""}, {Name: "Stoerung1", Value: "E 7: Rost blockiert"}}, "1", "7"},
+		{"Stoerung0 wins", []boiler.Value{{Name: "Stoerung0", Value: "F 12"}, {Name: "Stoerung1", Value: "F 34"}}, "1", "12"},
+		{"first with code wins", []boiler.Value{{Name: "Stoerung0", Value: "Rost blockiert"}, {Name: "Stoerung1", Value: "F 34"}}, "1", "34"},
+		{"no code", []boiler.Value{{Name: "Stoerung0", Value: "Sicherheitskette offen"}}, "1", "-1"},
+		{"only Stoerung1", []boiler.Value{{Name: "Stoerung1", Value: "F 5"}}, "1", "5"},
+		{"numeric zero", []boiler.Value{{Name: "Stoerung0", Value: float64(0)}, {Name: "Stoerung1", Value: "0"}}, "0", "0"},
+		{"code zero kept", []boiler.Value{{Name: "Stoerung0", Value: "F 0"}, {Name: "Stoerung1", Value: "Rost"}}, "1", "0"},
+		{"overflow", []boiler.Value{{Name: "Stoerung0", Value: "F 99999999999999999999999"}}, "1", "-1"},
+	}
+	for _, tc := range tests {
+		m := entryMap(Entries(tc.vals))
+		if m["StoerungAktiv"] != tc.aktiv || m["StoerungCode"] != tc.code {
+			t.Errorf("%s: StoerungAktiv=%q StoerungCode=%q, want %s/%s", tc.name, m["StoerungAktiv"], m["StoerungCode"], tc.aktiv, tc.code)
+		}
+	}
+
+	// Text lines stay untouched; the numeric keys follow them.
+	got := Entries([]boiler.Value{{Name: "Stoerung0", Value: "F 123 Text"}, {Name: "Stoerung1", Value: ""}})
+	want := []Entry{{"Stoerung0", "F 123 Text"}, {"Stoerung1", ""}, {"StoerungAktiv", "1"}, {"StoerungCode", "123"}}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("entry %d = %v, want %v", i, got[i], want[i])
+		}
+	}
+
+	// Without the channels there are no derived keys.
+	m := entryMap(Entries([]boiler.Value{{Name: "Betriebszeit", Value: float64(1)}}))
+	if _, ok := m["StoerungAktiv"]; ok {
+		t.Error("StoerungAktiv without Stoerung channels")
+	}
+	if _, ok := m["StoerungCode"]; ok {
+		t.Error("StoerungCode without Stoerung channels")
+	}
+}

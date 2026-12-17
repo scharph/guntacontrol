@@ -148,6 +148,28 @@ Die Codes stehen überall zur Verfügung: in `/loxone/status`, einzeln über
 - In der Logik mit dem gewünschten Modus vergleichen und `/loxone/set?syn=HK401&value=<v>`
   nur bei Abweichung senden.
 
+### Störung als Zahl
+
+`Stoerung0` / `Stoerung1` liefern den Störungstext des Kessels (leer, wenn keine
+Störung ansteht). Sie bleiben unverändert (z. B. für einen Virtuellen Text-Eingang oder
+Logging); zusätzlich gibt es:
+
+```
+Stoerung0=F 123 Zündung fehlgeschlagen
+Stoerung1=
+StoerungAktiv=1
+StoerungCode=123
+```
+
+- **`StoerungAktiv`** = `1`, sobald `Stoerung0` oder `Stoerung1` nicht leer ist, sonst `0`
+  (ein Wert `0` zählt ebenfalls als keine Störung).
+- **`StoerungCode`** = erste Zahl im Störungstext (`Stoerung0` zuerst, z. B.
+  „F 123 …“ → `123`; hat der erste Text keine Zahl, zählt der zweite), `0` ohne
+  Störung, `-1` bei Störung ohne erkennbaren Code.
+
+Beispiel: Benachrichtigung „Guntamatic Störung“ mit Befehlserkennung
+`StoerungAktiv=\v` als Auslöser.
+
 ---
 
 ## 3. Werte lesen – Virtueller UDP Eingang (Push, empfohlen bei vielen Werten)
@@ -287,7 +309,8 @@ Vollständige Liste live unter `http://<SERVER>/loxone`.
 | `ProgrammHK0` … / `ProgrammHK0Code` … | Heizkreis-Programme (Text / Code, siehe 2) |
 | `Kesselfreigabe` | Kesselfreigabe |
 | `Fuellstand` | Pellet-Füllstand % |
-| `Stoerung0` / `Stoerung1` | Störung aktiv (1/0) |
+| `Stoerung0` / `Stoerung1` | Störungstext (leer = keine Störung) |
+| `StoerungAktiv` / `StoerungCode` | Störung aktiv (1/0) / Fehlercode (0 keine, -1 ohne Code, siehe 2) |
 | `Betriebszeit` / `Servicezeit` | Betriebs-/Servicestunden |
 | `online` | 1 = letzter Poll erfolgreich |
 | `readonly` | 1 = Schreibschutz aktiv |
