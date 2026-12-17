@@ -21,6 +21,70 @@ interface Mode {
   label: string;
 }
 
+/** One row of the key table; `codes` holds the legend of a numeric *Code key. */
+interface KeyRow {
+  key: string;
+  name: string;
+  unit: string;
+  codes?: string;
+}
+
+/** Mirrors internal/loxone/codes.go: stable codes, -1 for unknown values. */
+const BETRIEB_CODES = '0 AUS · 1 START · 2 ZÜNDUNG · 3 REGELUNG · 4 NACHLAUF · 5 STÖRUNG';
+const PROGRAM_CODES =
+  '0 AUS · 1 NORMAL · 2 WARMWASSER · 3 HEIZEN · 4 ABSENKEN · 5 ABSENKEN BIS · ' +
+  '6 WW Nachladen/WW Nachlauf · 7 ROSTREINIGUNG · 8 HANDBETRIEB';
+const CIRCUIT_CODES = '0 AUS · 1 NORMAL · 2 HEIZEN · 3 ABSENKEN · 4 ABSENKEN BIS';
+const UNKNOWN_CODE = ' · -1 unbekannt';
+
+/**
+ * Adds the keys the server derives (see loxone.Entries): the ProgrammHK<n> alias of the
+ * device's misspelled ProgammHK<n>, and BetriebCode / ProgrammCode / ProgrammHK<n>Code
+ * for present channels, never duplicating an existing key.
+ */
+function withDerivedKeys(rows: KeyRow[]): KeyRow[] {
+  const out = [...rows];
+  const byKey = new Map(rows.map((r) => [r.key, r] as const));
+  const add = (row: KeyRow) => {
+    if (!byKey.has(row.key)) {
+      byKey.set(row.key, row);
+      out.push(row);
+    }
+  };
+  const original = new Map(byKey);
+  for (let n = 0; n <= 8; n++) {
+    const typo = original.get(`ProgammHK${n}`);
+    if (typo) add({ key: `ProgrammHK${n}`, name: `${typo.name} (Alias)`, unit: typo.unit });
+  }
+  const betrieb = original.get('Betrieb');
+  if (betrieb)
+    add({
+      key: 'BetriebCode',
+      name: `${betrieb.name} (Code)`,
+      unit: '',
+      codes: BETRIEB_CODES + UNKNOWN_CODE,
+    });
+  const program = original.get('Programm');
+  if (program)
+    add({
+      key: 'ProgrammCode',
+      name: `${program.name} (Code)`,
+      unit: '',
+      codes: PROGRAM_CODES + UNKNOWN_CODE,
+    });
+  for (let n = 0; n <= 8; n++) {
+    const src = original.get(`ProgrammHK${n}`) ?? original.get(`ProgammHK${n}`);
+    if (src)
+      add({
+        key: `ProgrammHK${n}Code`,
+        name: `${src.name} (Code)`,
+        unit: '',
+        codes: CIRCUIT_CODES + UNKNOWN_CODE,
+      });
+  }
+  return out;
+}
+
 @Component({
   selector: 'app-loxone',
   templateUrl: './loxone.html',
@@ -52,13 +116,20 @@ export class LoxonePage {
     { value: 4, label: 'ABSENKEN BIS' },
   ];
 
-  /** Live channel keys (as Loxone would see them) from the current snapshot. */
-  protected readonly channels = computed(() =>
-    this.boiler
+  /** Live channel keys (as Loxone would see them) from the current snapshot, plus the
+   *  derived aliases and numeric codes. Keys are unique, so they serve as row ids. */
+  protected readonly channels = computed(() => {
+    const seen = new Set<string>();
+    const rows = this.boiler
       .values()
-      .map((v) => ({ key: loxKey(v.name), name: v.name, unit: v.unit }))
-      .filter((c) => c.key),
-  );
+      .map((v): KeyRow => ({ key: loxKey(v.name), name: v.name, unit: v.unit }))
+      .filter((c) => {
+        if (!c.key || seen.has(c.key)) return false;
+        seen.add(c.key);
+        return true;
+      });
+    return withDerivedKeys(rows);
+  });
 
   protected copy(text: string): void {
     navigator.clipboard?.writeText(text).catch(() => {});
