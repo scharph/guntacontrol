@@ -137,13 +137,21 @@ func stoerung(raw map[string]any) (aktiv, faultCode string) {
 // code returns the table index for a channel value as text, or "-1" (and a logf line)
 // if the value is unknown. Labels compare case-insensitively, ignoring outer spaces;
 // with numeric set, integral numbers and decimal integer texts in range count too.
+// A bool (a Flex "EIN"/"AUS" switch value) counts as the label "EIN"/"AUS".
 func code(channel string, v any, table [][]string, numeric bool, logf func(string, ...any)) string {
+	label := v
+	if b, ok := v.(bool); ok {
+		label = "AUS"
+		if b {
+			label = "EIN"
+		}
+	}
 	if numeric {
 		if n, ok := integer(v); ok && n >= 0 && n < len(table) {
 			return strconv.Itoa(n)
 		}
 	}
-	if s, ok := v.(string); ok {
+	if s, ok := label.(string); ok {
 		s = strings.TrimSpace(s)
 		for i, labels := range table {
 			for _, l := range labels {
