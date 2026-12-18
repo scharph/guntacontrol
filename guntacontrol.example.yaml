@@ -42,3 +42,4 @@ loxone:
   # Also leave out sensors that report the boiler's "not connected" placeholder
   # (Puffer/Warmwasser/Vorlauf 120, -20 or -100 °C; Raumtemp -9 °C).
   hideUnconnected: false
+  maxAgeSeconds: 0     # data age after which Loxone gets online=0; 0 = 3× pollSeconds

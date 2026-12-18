@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"log"
 	"net"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -195,7 +196,7 @@ func TestUDPAddSendsEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pc.Close()
-	u, err := NewUDP(pc.LocalAddr().String(), Filter{})
+	u, err := NewUDP(pc.LocalAddr().String(), time.Hour, Filter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +210,8 @@ func TestUDPAddSendsEntries(t *testing.T) {
 	for i := 0; i < 150; i++ {
 		vals = append(vals, boiler.Value{Name: "Fuellwert" + strings.Repeat("x", i%7) + string(rune('A'+i%26)) + strings.Repeat("y", i/26), Value: float64(i)})
 	}
-	u.Add(time.Unix(1700000000, 0), vals)
+	ts := time.Now()
+	u.Add(ts, vals)
 
 	var lines []string
 	packets := 0
@@ -232,7 +234,7 @@ func TestUDPAddSendsEntries(t *testing.T) {
 	if packets < 2 {
 		t.Fatalf("expected several datagrams, got %d", packets)
 	}
-	want := []string{"online=1", "updated=1700000000"}
+	want := []string{"online=1", "age=0", "updated=" + strconv.FormatInt(ts.Unix(), 10)}
 	for _, e := range Entries(vals) {
 		want = append(want, e.Key+"="+e.Value)
 	}

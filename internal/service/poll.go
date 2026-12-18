@@ -20,14 +20,21 @@ type SampleSink interface {
 	Add(ts time.Time, vals []boiler.Value)
 }
 
+// FailureSink is optionally implemented by a SampleSink that wants to know about
+// failed polls (e.g. the Loxone UDP push, to report online=0 right away).
+type FailureSink interface {
+	Fail(ts time.Time)
+}
+
 // Poller periodically fetches channel data from a Source and keeps the latest snapshot.
 type Poller struct {
 	src      Source
 	interval time.Duration
 	sinks    []SampleSink
 
-	mu   sync.RWMutex
-	snap boiler.Snapshot
+	mu     sync.RWMutex
+	snap   boiler.Snapshot
+	lastOK time.Time
 }
 
 func NewPoller(src Source, interval time.Duration) *Poller {
@@ -48,6 +55,13 @@ func (p *Poller) Snapshot() boiler.Snapshot {
 	return p.snap
 }
 
+// LastSuccess returns the time of the last successful poll (zero if none yet).
+func (p *Poller) LastSuccess() time.Time {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.lastOK
+}
+
 // Run polls until ctx is cancelled. It does one poll immediately, then on the ticker.
 func (p *Poller) Run(ctx context.Context) {
 	p.pollOnce(ctx)
@@ -66,11 +80,20 @@ func (p *Poller) Run(ctx context.Context) {
 func (p *Poller) pollOnce(ctx context.Context) {
 	vals, err := p.src.Poll(ctx)
 	if err != nil {
-		p.store(boiler.Snapshot{Updated: time.Now(), Err: err.Error()})
+		now := time.Now()
+		p.store(boiler.Snapshot{Updated: now, Err: err.Error()})
+		for _, sink := range p.sinks {
+			if f, ok := sink.(FailureSink); ok {
+				f.Fail(now)
+			}
+		}
 		return
 	}
 	now := time.Now()
-	p.store(boiler.Snapshot{Updated: now, Values: vals})
+	p.mu.Lock()
+	p.snap = boiler.Snapshot{Updated: now, Values: vals}
+	p.lastOK = now
+	p.mu.Unlock()
 	for _, sink := range p.sinks {
 		sink.Add(now, vals)
 	}

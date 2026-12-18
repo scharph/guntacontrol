@@ -60,6 +60,8 @@ type SettingsStore interface {
 	// LoxoneHide lists channels hidden from Loxone and whether placeholder readings
 	// of unconnected sensors are hidden too.
 	LoxoneHide() ([]string, bool)
+	// LoxoneMaxAge is the data age after which Loxone reports online=0.
+	LoxoneMaxAge() time.Duration
 }
 
 // Server wires the poller, the SQLite-backed history/audit stores and the embedded UI

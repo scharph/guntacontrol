@@ -2,6 +2,7 @@ package loxone
 
 import (
 	"net"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -67,11 +68,12 @@ func TestUDPSkipsHidden(t *testing.T) {
 		t.Skip("no UDP:", err)
 	}
 	defer ln.Close()
-	u, err := NewUDP(ln.LocalAddr().String(), Filter{Hide: []string{"Kesseltemperatur"}, HideUnconnected: true})
+	u, err := NewUDP(ln.LocalAddr().String(), time.Hour, Filter{Hide: []string{"Kesseltemperatur"}, HideUnconnected: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	u.Add(time.Unix(1, 0), []boiler.Value{
+	ts := time.Now()
+	u.Add(ts, []boiler.Value{
 		val("Kesseltemperatur", "°C", 70.0),
 		val("Puffer mitte", "°C", 120.0),
 		val("Puffer oben", "°C", 60.0),
@@ -82,7 +84,7 @@ func TestUDPSkipsHidden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := string(buf[:n]), "online=1\nupdated=1\nPufferoben=60\n"; got != want {
+	if got, want := string(buf[:n]), "online=1\nage=0\nupdated="+strconv.FormatInt(ts.Unix(), 10)+"\nPufferoben=60\n"; got != want {
 		t.Errorf("payload = %q, want %q", got, want)
 	}
 	if strings.Contains(string(buf[:n]), "Puffermitte") {

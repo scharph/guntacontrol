@@ -70,6 +70,7 @@ es gibt keine Einzel-Flags mehr. Nur `--config <datei>`, `--data <verzeichnis>` 
 | `loxone.udp` | – | UDP-Push an einen Loxone Miniserver (`host:port`) |
 | `loxone.hide` | `[]` | Kanäle (Schlüssel oder Name), die in `/loxone/status` und im UDP-Push fehlen |
 | `loxone.hideUnconnected` | `false` | Platzhalterwerte nicht angeschlossener Fühler (z. B. `Puffermitte=120`) ausblenden |
+| `loxone.maxAgeSeconds` | 3× `pollSeconds` | Datenalter, ab dem Loxone `online=0` erhält (min. `pollSeconds` + `device.timeoutSeconds`) |
 
 Der Schlüssel wird nie im Repo gespeichert: `guntacontrol.yaml` ist gitignored.
 Alternativ füllt die Umgebungsvariable `GUNTAMATIC_WRITE_KEY` den Key, falls

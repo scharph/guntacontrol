@@ -24,6 +24,7 @@ device:
 allowWrite: true         # ohne das sind alle Schreibbefehle gesperrt
 loxone:
   udp: <MINISERVER>:7000 # optionaler UDP-Push (siehe 3); weglassen = nur HTTP-Polling
+  maxAgeSeconds: 0       # ab diesem Datenalter online=0; 0 = 3× pollSeconds
 ```
 
 Das Web-UI ist ins Programm eingebettet; Verlauf und Audit-Log liegen in der
@@ -41,6 +42,7 @@ Der Endpoint `/loxone/status` liefert alle Kanäle als `Schlüssel=Wert`-Zeilen:
 
 ```
 online=1
+age=4
 updated=1792589360
 readonly=0
 Aussentemperatur=18.4
@@ -172,6 +174,20 @@ Beispiel: Benachrichtigung „Guntamatic Störung“ mit Befehlserkennung
 
 ---
 
+### Erreichbarkeit: `online` und `age`
+
+- `age` = Sekunden seit dem letzten **erfolgreichen** Poll (`-1`, solange noch keiner
+  geklappt hat).
+- `online=1` nur, wenn der letzte Poll fehlerfrei war **und** `age` höchstens
+  `loxone.maxAgeSeconds` beträgt (Default: 3× `pollSeconds`, mindestens
+  `pollSeconds` + `device.timeoutSeconds`). Hängt der Poller und
+  frieren die Werte ein, fällt `online` damit auf `0`.
+
+Beispiel: Benachrichtigung „Kessel nicht erreichbar“ mit Befehlserkennung `online=\v`
+und Auslösung bei `0`.
+
+---
+
 ## 3. Werte lesen – Virtueller UDP Eingang (Push, empfohlen bei vielen Werten)
 
 Mit `loxone.udp: <MINISERVER>:7000` schickt der Server bei **jedem Poll** dieselben
@@ -184,6 +200,11 @@ geringere Last.
    - **Empfangsport:** `7000` (muss zum `loxone.udp`-Port passen).
 2. Pro Wert einen **Befehl** mit Befehlserkennung `Schlüssel=` anlegen – genau wie
    beim HTTP-Eingang (Abschnitt 2).
+
+`online` und `age` werden wie beim HTTP-Eingang berechnet. Schlägt ein Poll fehl oder
+bleiben erfolgreiche Polls länger als `loxone.maxAgeSeconds` aus, sendet der Server
+ein Paket `online=0` / `age=<Sekunden>` (bei ausbleibenden Polls je Poll-Intervall),
+damit Loxone eingefrorene Daten erkennt.
 
 Die Daten werden auf Pakete < 1200 Byte aufgeteilt, ohne eine `Schlüssel=Wert`-Zeile
 zu zerreißen.
@@ -329,7 +350,8 @@ Vollständige Liste live unter `http://<SERVER>/loxone`.
 | `Stoerung0` / `Stoerung1` | Störungstext (leer = keine Störung) |
 | `StoerungAktiv` / `StoerungCode` | Störung aktiv (1/0) / Fehlercode (0 keine, -1 ohne Code, siehe 2) |
 | `Betriebszeit` / `Servicezeit` | Betriebs-/Servicestunden |
-| `online` | 1 = letzter Poll erfolgreich |
+| `online` | 1 = letzter Poll erfolgreich und Daten nicht älter als `loxone.maxAgeSeconds` |
+| `age` | Sekunden seit dem letzten erfolgreichen Poll (-1 = noch keiner) |
 | `readonly` | 1 = Schreibschutz aktiv |
 
 ---

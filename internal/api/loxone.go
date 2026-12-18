@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"guntacontrol/internal/boiler"
 	"guntacontrol/internal/loxone"
@@ -50,11 +51,9 @@ func (s *Server) handleLoxoneStatus(w http.ResponseWriter, r *http.Request) {
 	snap := s.poller.Snapshot()
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 
-	online := 0
-	if snap.Err == "" && !snap.Updated.IsZero() {
-		online = 1
-	}
+	online, age := loxone.Health(s.poller.LastSuccess(), snap.Err == "", s.settings.LoxoneMaxAge(), time.Now())
 	fmt.Fprintf(w, "online=%d\n", online)
+	fmt.Fprintf(w, "age=%d\n", age)
 	fmt.Fprintf(w, "updated=%d\n", snap.Updated.Unix())
 	ro := 0
 	if s.settings.ReadOnly() {

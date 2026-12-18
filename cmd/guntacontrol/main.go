@@ -77,12 +77,14 @@ func run(cfgPath, dataDirOverride string) error {
 	poller.AddSink(hist)
 
 	// Optional UDP push to a Loxone Miniserver on every poll.
+	var udp *loxone.UDP
 	if cfg.Loxone.UDP != "" {
-		if u, err := loxone.NewUDP(cfg.Loxone.UDP, loxone.Filter{
+		if u, err := loxone.NewUDP(cfg.Loxone.UDP, cfg.LoxoneMaxAge(), loxone.Filter{
 			Hide: cfg.Loxone.Hide, HideUnconnected: cfg.Loxone.HideUnconnected,
 		}); err != nil {
 			log.Printf("loxone-udp: disabled (%v)", err)
 		} else {
+			udp = u
 			poller.AddSink(u)
 			log.Printf("loxone udp push -> %s", cfg.Loxone.UDP)
 		}
@@ -96,6 +98,9 @@ func run(cfgPath, dataDirOverride string) error {
 	defer stop()
 
 	go poller.Run(ctx)
+	if udp != nil {
+		go udp.Watch(ctx, cfg.PollInterval())
+	}
 	go hist.RunMaintenance(ctx.Done(), 10*time.Minute)
 
 	httpSrv := &http.Server{

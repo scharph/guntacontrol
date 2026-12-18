@@ -3,12 +3,14 @@
 package loxone
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"net"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"guntacontrol/internal/boiler"
@@ -109,35 +111,97 @@ func (f Filter) Visible(vals []boiler.Value) []boiler.Value {
 	return out
 }
 
+// Health derives Loxone's online flag and data age from the last successful poll:
+// age is whole seconds since lastOK (-1 if there was none yet), and online is 1 only
+// if the latest poll succeeded and lastOK is no older than maxAge.
+func Health(lastOK time.Time, ok bool, maxAge time.Duration, now time.Time) (online int, age int64) {
+	if lastOK.IsZero() {
+		return 0, -1
+	}
+	d := now.Sub(lastOK)
+	if ok && d <= maxAge {
+		online = 1
+	}
+	if d < 0 {
+		d = 0
+	}
+	return online, int64(d / time.Second)
+}
+
 // UDP pushes the current channel values to a Loxone Miniserver as UDP datagrams of
 // plain "Key=Value" text. It implements service.SampleSink, so the poller feeds it on
 // every successful poll.
 type UDP struct {
 	conn   net.Conn
 	filter Filter
+	maxAge time.Duration
+
+	mu     sync.Mutex
+	lastOK time.Time
+	failed bool // the latest poll failed
 }
 
 // udpMaxPayload keeps each datagram within a typical MTU; lines never straddle packets
 // so every "Key=Value" marker stays intact for Loxone.
 const udpMaxPayload = 1200
 
-func NewUDP(addr string, f Filter) (*UDP, error) {
+// NewUDP dials the Miniserver; maxAge is the data age after which online=0 is sent,
+// f selects the channels left out of the push.
+func NewUDP(addr string, maxAge time.Duration, f Filter) (*UDP, error) {
 	conn, err := net.Dial("udp", addr)
 	if err != nil {
 		return nil, err
 	}
-	return &UDP{conn: conn, filter: f}, nil
+	return &UDP{conn: conn, maxAge: maxAge, filter: f}, nil
 }
 
 func (u *UDP) Add(ts time.Time, vals []boiler.Value) {
+	u.mu.Lock()
+	u.lastOK, u.failed = ts, false
+	u.mu.Unlock()
 	entries := Entries(u.filter.Visible(vals))
-	lines := make([]string, 0, len(entries)+2)
-	lines = append(lines, "online=1")
+	lines := make([]string, 0, len(entries)+3)
+	lines = append(lines, u.health(time.Now())...)
 	lines = append(lines, "updated="+strconv.FormatInt(ts.Unix(), 10))
 	for _, e := range entries {
 		lines = append(lines, e.Key+"="+e.Value)
 	}
 	u.flush(lines)
+}
+
+// Fail implements service.FailureSink: a failed poll is reported as online=0 at once,
+// like the HTTP status does.
+func (u *UDP) Fail(ts time.Time) {
+	u.mu.Lock()
+	u.failed = true
+	u.mu.Unlock()
+	u.flush(u.health(ts))
+}
+
+// health returns the online= and age= lines for the last pushed poll.
+func (u *UDP) health(now time.Time) []string {
+	u.mu.Lock()
+	last, ok := u.lastOK, !u.failed
+	u.mu.Unlock()
+	online, age := Health(last, ok, u.maxAge, now)
+	return []string{"online=" + strconv.Itoa(online), "age=" + strconv.FormatInt(age, 10)}
+}
+
+// Watch sends online=0 and the current age every interval while no successful poll
+// arrived within maxAge (or the latest one failed), so Loxone notices a stuck poller (which stops calling Add).
+func (u *UDP) Watch(ctx context.Context, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if lines := u.health(time.Now()); lines[0] == "online=0" {
+				u.flush(lines)
+			}
+		}
+	}
 }
 
 func (u *UDP) flush(lines []string) {

@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -28,6 +29,7 @@ func (fakeSettings) ReadOnly() bool                 { return true }
 func (fakeSettings) SetReadOnly(bool) error         { return nil }
 func (fakeSettings) OverviewCircuits() []int        { return nil }
 func (f fakeSettings) LoxoneHide() ([]string, bool) { return f.hide, f.unconnected }
+func (fakeSettings) LoxoneMaxAge() time.Duration    { return time.Hour }
 
 type doneSink chan struct{}
 
@@ -88,13 +90,16 @@ func TestLoxoneStatusCodes(t *testing.T) {
 	if _, ok := keys["updated"]; !ok {
 		t.Error("status lacks updated=")
 	}
+	if count["age=0"]+count["age=1"] != 1 {
+		t.Errorf("status lacks a fresh age=:\n%s", rec.Body.String())
+	}
 	for k, n := range keys {
 		if n > 1 {
 			t.Errorf("key %s emitted %d times", k, n)
 		}
 	}
-	if len(keys) != 15 {
-		t.Errorf("got %d keys, want 15 (3 meta + 6 channels + 2 aliases + 4 codes):\n%s", len(keys), rec.Body.String())
+	if len(keys) != 16 {
+		t.Errorf("got %d keys, want 16 (4 meta + 6 channels + 2 aliases + 4 codes):\n%s", len(keys), rec.Body.String())
 	}
 }
 
@@ -165,5 +170,24 @@ func TestLoxoneStatusHidesChannels(t *testing.T) {
 	}
 	if got := s.loxoneHidden(p.Snapshot().Values); strings.Join(got, ",") != "Puffer mitte,Vorlauf Ist 0" {
 		t.Errorf("loxoneHidden = %v", got)
+	}
+}
+
+type errSource struct{}
+
+func (errSource) Poll(context.Context) ([]boiler.Value, error) { return nil, errors.New("timeout") }
+
+func TestLoxoneStatusOfflineWithoutSuccessfulPoll(t *testing.T) {
+	p := service.NewPoller(errSource{}, time.Hour)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go p.Run(ctx)
+	for p.Snapshot().Updated.IsZero() {
+		time.Sleep(time.Millisecond)
+	}
+	s := NewServer(p, nil, nil, nil, nil, nil, fakeSettings{})
+	body := get(t, s.handleLoxoneStatus, "/loxone/status").Body.String()
+	if !strings.HasPrefix(body, "online=0\nage=-1\n") {
+		t.Errorf("status after failed poll:\n%s", body)
 	}
 }
