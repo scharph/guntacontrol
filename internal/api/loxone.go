@@ -62,13 +62,8 @@ func (s *Server) handleLoxoneStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	fmt.Fprintf(w, "readonly=%d\n", ro)
 
-	f := s.loxoneFilter()
-	for _, v := range snap.Values {
-		key := loxone.Key(v.Name)
-		if key == "" || f.Hidden(v) {
-			continue
-		}
-		fmt.Fprintf(w, "%s=%s\n", key, loxone.Value(v.Value))
+	for _, e := range loxone.Entries(s.loxoneFilter().Visible(snap.Values)) {
+		fmt.Fprintf(w, "%s=%s\n", e.Key, e.Value)
 	}
 	for _, k := range s.insightKPIs() {
 		fmt.Fprintf(w, "%s=%s\n", k.Key, loxone.Value(k.Value))
@@ -83,9 +78,17 @@ func (s *Server) handleLoxoneGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	want := strings.ToLower(name)
-	for _, v := range s.poller.Snapshot().Values {
+	vals := s.poller.Snapshot().Values
+	for _, v := range vals {
 		if strings.EqualFold(v.Name, name) || strings.ToLower(loxone.Key(v.Name)) == want {
 			fmt.Fprint(w, loxone.Value(v.Value))
+			return
+		}
+	}
+	// Derived keys: ProgrammHK<n> aliases and the numeric *Code values.
+	for _, e := range loxone.Entries(vals) {
+		if strings.ToLower(e.Key) == want {
+			fmt.Fprint(w, e.Value)
 			return
 		}
 	}

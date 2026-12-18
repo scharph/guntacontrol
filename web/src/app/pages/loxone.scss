@@ -33,3 +33,4 @@ th { color: var(--muted); font-weight: 600; }
 td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
 tr:last-child td { border-bottom: none; }
 tr.hidden-ch td:not(:last-child) { opacity: 0.55; }
+td .codes { font-size: 12px; }

@@ -41,6 +41,10 @@ cp guntacontrol.example.yaml guntacontrol.yaml   # anpassen
 ./guntacontrol                              # liest ./guntacontrol.yaml
 ```
 
+`go vet ./...` und `go test ./...` laufen auch ohne gebautes UI: ein Platzhalter in
+`web/dist/web/browser/` hält `go:embed` zufrieden. Ein so gebautes Binary liefert
+dann aber kein Web-UI aus.
+
 Details zum Web-UI in [`web/README.md`](web/README.md), zur Loxone-Anbindung in
 [`loxone.md`](loxone.md).
 

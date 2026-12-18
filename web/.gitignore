@@ -2,7 +2,11 @@
 
 # Compiled output
 /dist/*
-!/dist/.gitkeep
+!/dist/web/
+/dist/web/*
+!/dist/web/browser/
+/dist/web/browser/*
+!/dist/web/browser/placeholder.txt
 /tmp
 /out-tsc
 /bazel-out

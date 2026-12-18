@@ -86,7 +86,9 @@
 <section class="card">
   <h3>5 · Kanal-Schlüssel ({{ channels().length }})</h3>
   <p class="muted">Diese Schlüssel aus dem aktuellen Snapshot als Befehlserkennung
-     verwenden (mit <code>=</code>).</p>
+     verwenden (mit <code>=</code>). Textkanäle wie Betrieb und Programme gibt es
+     zusätzlich als Zahl (<code>…Code</code>, Zuordnung je Zeile; <code>-1</code> =
+     unbekannter Wert) – direkt vergleichbar mit den Werten unter 3.</p>
   @if (hiddenCount()) {
     <p class="muted">{{ hiddenCount() }} Kanäle sind ausgeblendet und fehlen in
        <code>/loxone/status</code> und im UDP-Push (<code>loxone.hide</code> /
@@ -96,10 +98,15 @@
     <table>
       <thead><tr><th>Loxone-Schlüssel</th><th>Kanal</th><th>Einheit</th><th>Loxone</th></tr></thead>
       <tbody>
-        @for (c of channels(); track c.name) {
+        @for (c of channels(); track c.key) {
           <tr [class.hidden-ch]="c.hidden">
             <td><code>{{ c.key }}</code></td>
-            <td>{{ c.name }}</td>
+            <td>
+              {{ c.name }}
+              @if (c.codes) {
+                <br /><span class="muted codes">{{ c.codes }}</span>
+              }
+            </td>
             <td class="muted">{{ c.unit }}</td>
             <td>
               @if (c.hidden) {

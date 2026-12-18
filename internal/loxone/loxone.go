@@ -97,6 +97,18 @@ func (f Filter) Hidden(v boiler.Value) bool {
 	return f.HideUnconnected && Unconnected(v)
 }
 
+// Visible returns vals without the hidden channels. Derived keys (codes, aliases)
+// follow their source channel.
+func (f Filter) Visible(vals []boiler.Value) []boiler.Value {
+	out := make([]boiler.Value, 0, len(vals))
+	for _, v := range vals {
+		if !f.Hidden(v) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
 // UDP pushes the current channel values to a Loxone Miniserver as UDP datagrams of
 // plain "Key=Value" text. It implements service.SampleSink, so the poller feeds it on
 // every successful poll.
@@ -118,15 +130,12 @@ func NewUDP(addr string, f Filter) (*UDP, error) {
 }
 
 func (u *UDP) Add(ts time.Time, vals []boiler.Value) {
-	lines := make([]string, 0, len(vals)+2)
+	entries := Entries(u.filter.Visible(vals))
+	lines := make([]string, 0, len(entries)+2)
 	lines = append(lines, "online=1")
 	lines = append(lines, "updated="+strconv.FormatInt(ts.Unix(), 10))
-	for _, v := range vals {
-		key := Key(v.Name)
-		if key == "" || u.filter.Hidden(v) {
-			continue
-		}
-		lines = append(lines, key+"="+Value(v.Value))
+	for _, e := range entries {
+		lines = append(lines, e.Key+"="+e.Value)
 	}
 	u.flush(lines)
 }
