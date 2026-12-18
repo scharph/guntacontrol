@@ -68,7 +68,7 @@ func TestUDPSkipsHidden(t *testing.T) {
 		t.Skip("no UDP:", err)
 	}
 	defer ln.Close()
-	u, err := NewUDP(ln.LocalAddr().String(), time.Hour, Filter{Hide: []string{"Kesseltemperatur"}, HideUnconnected: true})
+	u, err := NewUDP(ln.LocalAddr().String(), time.Hour, Filter{Hide: []string{"Kesseltemperatur"}, HideUnconnected: true}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

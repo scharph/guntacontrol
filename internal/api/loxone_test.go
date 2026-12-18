@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"log"
@@ -24,6 +25,7 @@ func (f fakeSource) Poll(context.Context) ([]boiler.Value, error) { return f, ni
 type fakeSettings struct {
 	hide        []string
 	unconnected bool
+	legacy      bool
 }
 
 func (fakeSettings) AllowWrite() bool               { return false }
@@ -32,6 +34,7 @@ func (fakeSettings) SetReadOnly(bool) error         { return nil }
 func (fakeSettings) OverviewCircuits() []int        { return nil }
 func (f fakeSettings) LoxoneHide() ([]string, bool) { return f.hide, f.unconnected }
 func (fakeSettings) LoxoneMaxAge() time.Duration    { return time.Hour }
+func (f fakeSettings) LoxoneLegacyKeys() bool       { return f.legacy }
 
 type doneSink chan struct{}
 
@@ -50,11 +53,11 @@ func loxoneServer(t *testing.T, vals ...boiler.Value) *Server {
 	return NewServer(p, nil, nil, nil, nil, nil, fakeSettings{})
 }
 
-// counterServer is loxoneServer with an in-memory history that ran the burner for one
-// minute at 50 % (10 kW) on top of the given start values.
-func counterServer(t *testing.T) *Server {
+// counterServer is loxoneServer (issueChannels plus extra) with an in-memory history
+// that ran the burner for one minute at 50 % (10 kW) on top of the given start values.
+func counterServer(t *testing.T, extra ...boiler.Value) *Server {
 	t.Helper()
-	s := loxoneServer(t, issueChannels()...)
+	s := loxoneServer(t, append(issueChannels(), extra...)...)
 	h := store.NewHistory(nil, time.Minute, 48*time.Hour,
 		store.PelletModel{NominalKW: 20, Efficiency: 0.8, KWhPerKg: 5},
 		store.Totals{HeatKWh: 1234.5, PelletsKg: 100, Starts: 7, RuntimeHours: 10})
@@ -190,7 +193,7 @@ func TestLoxoneStatusHidesChannels(t *testing.T) {
 			t.Errorf("%s should be hidden:\n%s", k, body)
 		}
 	}
-	if got := s.loxoneHidden(p.Snapshot().Values); strings.Join(got, ",") != "Puffer mitte,Vorlauf Ist 0" {
+	if got := s.loxoneHidden(p.Snapshot().Values, nil); strings.Join(got, ",") != "Puffer mitte,Vorlauf Ist 0" {
 		t.Errorf("loxoneHidden = %v", got)
 	}
 }
@@ -297,5 +300,111 @@ func TestLoxoneCountersWithoutHistory(t *testing.T) {
 	}
 	if rec := get(t, s.handleLoxoneGet, "/loxone/get?name=WaermeGesamt"); rec.Code != http.StatusNotFound {
 		t.Errorf("get WaermeGesamt = %d, want 404", rec.Code)
+	}
+}
+
+// pumpeChannels has PWarmwasser0 before Warmwasser0 and an X collision Foo1/PFoo1.
+func pumpeChannels() []boiler.Value {
+	return []boiler.Value{
+		{Name: "PWarmwasser 0", Value: float64(1)},
+		{Name: "Warmwasser 0", Unit: "°C", Value: 48.5},
+		{Name: "PFoo1", Value: float64(7)},
+		{Name: "Foo1", Value: float64(3)},
+	}
+}
+
+func TestLoxoneStatusRenamedKeys(t *testing.T) {
+	s := loxoneServer(t, pumpeChannels()...)
+	body := get(t, s.handleLoxoneStatus, "/loxone/status").Body.String()
+	if !strings.Contains(body, "\nPumpeWW0=1\n") || !strings.Contains(body, "\nPFoo1X=7\n") {
+		t.Errorf("status lacks PumpeWW0=1 / PFoo1X=7:\n%s", body)
+	}
+	if strings.Contains("\n"+body, "\nPWarmwasser0=") || strings.Contains("\n"+body, "\nPFoo1=") {
+		t.Errorf("status has old keys without legacyKeys:\n%s", body)
+	}
+
+	s.settings = fakeSettings{legacy: true}
+	body = get(t, s.handleLoxoneStatus, "/loxone/status").Body.String()
+	for _, want := range []string{"\nWarmwasser0=48.5\nPWarmwasser0=1\n", "\nFoo1=3\nPFoo1=7\n", "\nPumpeWW0=1\n", "\nPFoo1X=7\n"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("legacy status lacks %q:\n%s", want, body)
+		}
+	}
+}
+
+func TestLoxoneGetRenamedKeys(t *testing.T) {
+	s := loxoneServer(t, pumpeChannels()...)
+	for name, want := range map[string]string{
+		"PumpeWW0": "1", "pwarmwasser0": "1", "PWarmwasser 0": "1", "Warmwasser0": "48.5",
+		"PFoo1": "7", "pfoo1x": "7", "Foo1": "3",
+	} {
+		rec := get(t, s.handleLoxoneGet, "/loxone/get?name="+strings.ReplaceAll(name, " ", "%20"))
+		if rec.Code != http.StatusOK || rec.Body.String() != want {
+			t.Errorf("get %s = %d %q, want 200 %q", name, rec.Code, rec.Body.String(), want)
+		}
+	}
+}
+
+func TestLoxoneTemplateRenamedKeys(t *testing.T) {
+	s := counterServer(t, pumpeChannels()...)
+	for _, legacy := range []bool{false, true} {
+		s.settings = fakeSettings{legacy: legacy}
+		var tpl vhiTemplate
+		if err := xml.Unmarshal(get(t, s.handleLoxoneTemplate, "/loxone/template").Body.Bytes(), &tpl); err != nil {
+			t.Fatal(err)
+		}
+		checks := map[string]bool{}
+		for _, c := range tpl.Cmds {
+			checks[c.Check] = true
+		}
+		if !checks["PumpeWW0="] || checks["PWarmwasser0="] || !checks["PFoo1X="] || checks["PFoo1="] {
+			t.Errorf("legacy=%v: template checks %v, want PumpeWW0= and PFoo1X= only", legacy, checks)
+		}
+		if !checks["StartsGesamt="] {
+			t.Fatalf("template lacks the KPI keys: %v", checks)
+		}
+		for a := range checks {
+			for b := range checks {
+				if a != b && strings.HasSuffix(b, a) {
+					t.Errorf("template check %s ends with %s", b, a)
+				}
+			}
+		}
+	}
+}
+
+func TestLoxoneHelpRenamedKeys(t *testing.T) {
+	s := loxoneServer(t, pumpeChannels()...)
+	s.settings = fakeSettings{legacy: true}
+	help := get(t, s.handleLoxoneHelp, "/loxone").Body.String()
+	if !strings.Contains(help, "  PumpeWW0=1 ") || strings.Contains(help, "PWarmwasser0=") {
+		t.Errorf("help should list PumpeWW0=, not PWarmwasser0=:\n%s", help)
+	}
+}
+
+// fakeDevice answers the circuit metadata /api/values asks for.
+type fakeDevice struct{ DeviceReader }
+
+func (fakeDevice) CircuitNames(context.Context) (map[int]string, error) { return nil, nil }
+func (fakeDevice) ActiveCircuits(context.Context) ([]int, error)        { return nil, nil }
+func (fakeDevice) CircuitPrograms(context.Context) (map[int]int, error) { return nil, nil }
+func (fakeDevice) BoilerControls(context.Context) (int, map[int]boiler.DHW, error) {
+	return -1, nil, nil
+}
+func (fakeDevice) CircuitSetpoints(context.Context) (map[int]boiler.CircuitSetpoint, error) {
+	return nil, nil
+}
+
+func TestValuesLoxoneKeys(t *testing.T) {
+	s := loxoneServer(t, pumpeChannels()...)
+	s.sched = fakeDevice{}
+	var got struct {
+		LoxoneKeys map[string]string `json:"loxoneKeys"`
+	}
+	if err := json.Unmarshal(get(t, s.handleValues, "/api/values").Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.LoxoneKeys["PWarmwasser 0"] != "PumpeWW0" || got.LoxoneKeys["PFoo1"] != "PFoo1X" || got.LoxoneKeys["Warmwasser 0"] != "Warmwasser0" {
+		t.Errorf("loxoneKeys = %v", got.LoxoneKeys)
 	}
 }

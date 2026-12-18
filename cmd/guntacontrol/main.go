@@ -81,12 +81,16 @@ func run(cfgPath, dataDirOverride string) error {
 	})
 	poller.AddSink(hist)
 
+	if cfg.Loxone.LegacyKeys {
+		log.Printf("loxone: legacyKeys is on – renamed keys (e.g. PWarmwasser0) are also sent under their old name; Loxone then depends on the line order, migrate and switch it off")
+	}
+
 	// Optional UDP push to a Loxone Miniserver on every poll.
 	var udp *loxone.UDP
 	if cfg.Loxone.UDP != "" {
 		if u, err := loxone.NewUDP(cfg.Loxone.UDP, cfg.LoxoneMaxAge(), loxone.Filter{
 			Hide: cfg.Loxone.Hide, HideUnconnected: cfg.Loxone.HideUnconnected,
-		}); err != nil {
+		}, cfg.Loxone.LegacyKeys); err != nil {
 			log.Printf("loxone-udp: disabled (%v)", err)
 		} else {
 			udp = u

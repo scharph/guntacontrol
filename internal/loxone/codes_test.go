@@ -196,7 +196,7 @@ func TestUDPAddSendsEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pc.Close()
-	u, err := NewUDP(pc.LocalAddr().String(), time.Hour, Filter{})
+	u, err := NewUDP(pc.LocalAddr().String(), time.Hour, Filter{}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

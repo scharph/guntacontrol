@@ -62,6 +62,8 @@ type SettingsStore interface {
 	LoxoneHide() ([]string, bool)
 	// LoxoneMaxAge is the data age after which Loxone reports online=0.
 	LoxoneMaxAge() time.Duration
+	// LoxoneLegacyKeys also sends renamed Loxone keys under their old name.
+	LoxoneLegacyKeys() bool
 }
 
 // Server wires the poller, the SQLite-backed history/audit stores and the embedded UI
@@ -318,6 +320,7 @@ type valuesResponse struct {
 	BoilerRelease    int                            `json:"boilerRelease"` // K0010: 0=AUTO 1=AUS 2=DAUER, -1 unknown
 	DHW              map[int]boiler.DHW             `json:"dhw"`
 	LoxoneHidden     []string                       `json:"loxoneHidden"` // channel names left out of the Loxone output
+	LoxoneKeys       map[string]string              `json:"loxoneKeys"`   // channel name -> final Loxone key
 }
 
 func (s *Server) handleValues(w http.ResponseWriter, r *http.Request) {
@@ -328,6 +331,7 @@ func (s *Server) handleValues(w http.ResponseWriter, r *http.Request) {
 	setpoints, _ := s.sched.CircuitSetpoints(r.Context())
 	release, dhw, _ := s.sched.BoilerControls(r.Context())
 	snap := s.poller.Snapshot()
+	keys := s.loxoneKeys(snap.Values)
 	writeJSON(w, http.StatusOK, valuesResponse{
 		Snapshot:         snap,
 		ReadOnly:         s.settings.ReadOnly(),
@@ -338,7 +342,8 @@ func (s *Server) handleValues(w http.ResponseWriter, r *http.Request) {
 		CircuitSetpoints: setpoints,
 		BoilerRelease:    release,
 		DHW:              dhw,
-		LoxoneHidden:     s.loxoneHidden(snap.Values),
+		LoxoneHidden:     s.loxoneHidden(snap.Values, keys),
+		LoxoneKeys:       loxoneChannelKeys(snap.Values, keys),
 	})
 }
 
