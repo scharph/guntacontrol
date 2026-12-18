@@ -69,7 +69,9 @@ Ein einziges Auslesen füllt so beliebig viele Eingänge – effizient.
 
 > **Alternative – ein Wert pro URL** (ohne Werterkennung):
 > `http://<SERVER>/loxone/get?name=Kesseltemperatur` liefert nur die nackte Zahl
-> `72.3`. Praktisch, wenn du nur wenige Werte brauchst.
+> `72.3`. Praktisch, wenn du nur wenige Werte brauchst. Abfragbar ist jeder Schlüssel
+> aus `/loxone/status` (auch `online`, `age`, `updated`, `readonly` und ausgeblendete
+> Kanäle) sowie der Kanalname selbst, Groß-/Kleinschreibung egal.
 
 ### Numerische Codes für Betrieb und Programme
 
@@ -211,7 +213,7 @@ LaufzeitGesamt=6012.48
   `/loxone/template` (Kommentar „Zähler“, Wertebereich 0 … 1000000000) und in
   `/metrics` als Prometheus-`counter` (`guntamatic_heat_total_kwh`,
   `guntamatic_pellets_total_kg`, `guntamatic_burner_starts_total`,
-  `guntamatic_runtime_total_hours`). **Nicht** im UDP-Push.
+  `guntamatic_runtime_total_hours`) sowie im UDP-Push (Abschnitt 3).
 - Beispiel Zählerbaustein: Eingangsbefehl mit Befehlserkennung `WaermeGesamt=\v`,
   im Baustein **Zähler** (bzw. Energiezähler) als Zählerstand `Mr = WaermeGesamt`.
   Tages-, Monats- und Jahreswerte bildet Loxone daraus selbst.
@@ -246,8 +248,9 @@ und Auslösung bei `0`.
 ## 3. Werte lesen – Virtueller UDP Eingang (Push, empfohlen bei vielen Werten)
 
 Mit `loxone.udp: <MINISERVER>:7000` schickt der Server bei **jedem Poll** dieselben
-`Schlüssel=Wert`-Zeilen als UDP-Datagramme an den Miniserver. Kein Polling nötig,
-geringere Last.
+`Schlüssel=Wert`-Zeilen wie `/loxone/status` als UDP-Datagramme an den Miniserver –
+inklusive `updated`, `readonly`, der Auswertungs-Kennzahlen (`PelletsHeute`, …) und der
+laufenden Zähler (`WaermeGesamt`, …). Kein Polling nötig, geringere Last.
 
 ### Einrichtung in Loxone Config
 
@@ -256,10 +259,11 @@ geringere Last.
 2. Pro Wert einen **Befehl** mit Befehlserkennung `Schlüssel=` anlegen – genau wie
    beim HTTP-Eingang (Abschnitt 2).
 
-`online` und `age` werden wie beim HTTP-Eingang berechnet. Schlägt ein Poll fehl oder
-bleiben erfolgreiche Polls länger als `loxone.maxAgeSeconds` aus, sendet der Server
-ein Paket `online=0` / `age=<Sekunden>` (bei ausbleibenden Polls je Poll-Intervall),
-damit Loxone eingefrorene Daten erkennt.
+`online` und `age` werden wie beim HTTP-Eingang berechnet. Schlägt ein Poll fehl,
+sendet der Server sofort alle Zeilen außer den Kanälen (`online=0`, `age`, `updated`,
+`readonly`, Kennzahlen, Zähler). Bleiben erfolgreiche Polls länger als
+`loxone.maxAgeSeconds` aus, sendet er je Poll-Intervall nur `online=0` /
+`age=<Sekunden>`, damit Loxone eingefrorene Daten erkennt.
 
 Die Daten werden auf Pakete < 1200 Byte aufgeteilt, ohne eine `Schlüssel=Wert`-Zeile
 zu zerreißen.

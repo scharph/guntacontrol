@@ -128,9 +128,32 @@ func Health(lastOK time.Time, ok bool, maxAge time.Duration, now time.Time) (onl
 	return online, int64(d / time.Second)
 }
 
-// UDP pushes the current channel values to a Loxone Miniserver as UDP datagrams of
-// plain "Key=Value" text. It implements service.SampleSink, so the poller feeds it on
-// every successful poll.
+// Status is everything a Loxone status output carries: health, meta, channels, KPIs.
+type Status struct {
+	Online   int
+	Age      int64
+	Updated  time.Time
+	ReadOnly bool
+	Values   []boiler.Value // the channels to emit; callers apply Filter.Visible first
+	KPIs     []Entry
+}
+
+// StatusEntries builds the lines shared by /loxone/status and the UDP push: online,
+// age, updated (unix seconds), readonly (1/0), the channel entries, then the KPIs.
+func StatusEntries(st Status) []Entry {
+	out := []Entry{
+		{"online", strconv.Itoa(st.Online)},
+		{"age", strconv.FormatInt(st.Age, 10)},
+		{"updated", strconv.FormatInt(st.Updated.Unix(), 10)},
+		{"readonly", Value(st.ReadOnly)},
+	}
+	out = append(out, Entries(st.Values)...)
+	return append(out, st.KPIs...)
+}
+
+// UDP pushes the current status (meta, channel values, KPIs) to a Loxone Miniserver as
+// UDP datagrams of plain "Key=Value" text. It implements service.SampleSink, so the
+// poller feeds it on every successful poll.
 type UDP struct {
 	conn   net.Conn
 	filter Filter
@@ -139,6 +162,7 @@ type UDP struct {
 	mu     sync.Mutex
 	lastOK time.Time
 	failed bool // the latest poll failed
+	meta   func() (readOnly bool, kpis []Entry)
 }
 
 // udpMaxPayload keeps each datagram within a typical MTU; lines never straddle packets
@@ -155,36 +179,49 @@ func NewUDP(addr string, maxAge time.Duration, f Filter) (*UDP, error) {
 	return &UDP{conn: conn, maxAge: maxAge, filter: f}, nil
 }
 
+// SetMeta sets the source of the readonly flag and the KPI lines; without it the push
+// sends readonly=0 and no KPIs.
+func (u *UDP) SetMeta(f func() (readOnly bool, kpis []Entry)) {
+	u.mu.Lock()
+	u.meta = f
+	u.mu.Unlock()
+}
+
 func (u *UDP) Add(ts time.Time, vals []boiler.Value) {
 	u.mu.Lock()
 	u.lastOK, u.failed = ts, false
 	u.mu.Unlock()
-	entries := Entries(u.filter.Visible(vals))
-	lines := make([]string, 0, len(entries)+3)
-	lines = append(lines, u.health(time.Now())...)
-	lines = append(lines, "updated="+strconv.FormatInt(ts.Unix(), 10))
-	for _, e := range entries {
-		lines = append(lines, e.Key+"="+e.Value)
-	}
-	u.flush(lines)
+	u.push(time.Now(), ts, u.filter.Visible(vals))
 }
 
 // Fail implements service.FailureSink: a failed poll is reported as online=0 at once,
-// like the HTTP status does.
+// with the same lines as the HTTP status but without channels.
 func (u *UDP) Fail(ts time.Time) {
 	u.mu.Lock()
 	u.failed = true
 	u.mu.Unlock()
-	u.flush(u.health(ts))
+	u.push(ts, ts, nil)
 }
 
-// health returns the online= and age= lines for the last pushed poll.
-func (u *UDP) health(now time.Time) []string {
+// push sends the full status for the poll at ts, with health evaluated at now.
+func (u *UDP) push(now, ts time.Time, vals []boiler.Value) {
+	u.mu.Lock()
+	meta := u.meta
+	u.mu.Unlock()
+	st := Status{Updated: ts, Values: vals}
+	st.Online, st.Age = u.health(now)
+	if meta != nil {
+		st.ReadOnly, st.KPIs = meta()
+	}
+	u.flush(StatusEntries(st))
+}
+
+// health returns online and age for the last pushed poll.
+func (u *UDP) health(now time.Time) (online int, age int64) {
 	u.mu.Lock()
 	last, ok := u.lastOK, !u.failed
 	u.mu.Unlock()
-	online, age := Health(last, ok, u.maxAge, now)
-	return []string{"online=" + strconv.Itoa(online), "age=" + strconv.FormatInt(age, 10)}
+	return Health(last, ok, u.maxAge, now)
 }
 
 // Watch sends online=0 and the current age every interval while no successful poll
@@ -197,14 +234,14 @@ func (u *UDP) Watch(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if lines := u.health(time.Now()); lines[0] == "online=0" {
-				u.flush(lines)
+			if online, age := u.health(time.Now()); online == 0 {
+				u.flush([]Entry{{"online", "0"}, {"age", strconv.FormatInt(age, 10)}})
 			}
 		}
 	}
 }
 
-func (u *UDP) flush(lines []string) {
+func (u *UDP) flush(entries []Entry) {
 	var b strings.Builder
 	send := func() {
 		if b.Len() == 0 {
@@ -215,7 +252,8 @@ func (u *UDP) flush(lines []string) {
 		}
 		b.Reset()
 	}
-	for _, ln := range lines {
+	for _, e := range entries {
+		ln := e.Key + "=" + e.Value
 		if b.Len()+len(ln)+1 > udpMaxPayload {
 			send()
 		}

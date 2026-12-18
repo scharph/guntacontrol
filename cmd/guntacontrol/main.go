@@ -98,6 +98,9 @@ func run(cfgPath, dataDirOverride string) error {
 	audit := store.NewAuditLog(db)
 
 	srv := api.NewServer(poller, fb, fb, hist, audit, web.FS(), cfgStore)
+	if udp != nil {
+		udp.SetMeta(srv.LoxoneMeta) // readonly + KPIs, same as /loxone/status
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
