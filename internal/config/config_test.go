@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -36,5 +37,37 @@ func TestLoxoneMaxAge(t *testing.T) {
 	c.Loxone.MaxAgeSeconds = 5
 	if got := c.LoxoneMaxAge(); got != 18*time.Second {
 		t.Errorf("too small = %v, want poll interval + timeout (18s)", got)
+	}
+}
+
+func TestCounters(t *testing.T) {
+	load := func(yaml string) (*Store, error) {
+		path := filepath.Join(t.TempDir(), "guntacontrol.yaml")
+		if err := os.WriteFile(path, []byte(yaml), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return Load(path)
+	}
+	s, err := load("counters:\n  heatKWh: 12345.6\n  pelletsKg: 2500\n  starts: 4000\n  runtimeHours: 6000.5\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := s.Get().Counters, (Counters{HeatKWh: 12345.6, PelletsKg: 2500, Starts: 4000, RuntimeHours: 6000.5}); got != want {
+		t.Errorf("counters = %+v, want %+v", got, want)
+	}
+
+	s, err = load("pollSeconds: 10\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Get().Counters; got != (Counters{}) {
+		t.Errorf("counters without block = %+v, want zero", got)
+	}
+
+	for _, key := range []string{"heatKWh", "pelletsKg", "starts", "runtimeHours"} {
+		_, err := load("counters:\n  " + key + ": -1\n")
+		if err == nil || !strings.Contains(err.Error(), "counters."+key) {
+			t.Errorf("negative %s: err = %v, want a counters.%s error", key, err, key)
+		}
 	}
 }

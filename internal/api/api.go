@@ -498,6 +498,11 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, "# HELP %s %s.\n# TYPE %s gauge\n", metric, k.Title, metric)
 		fmt.Fprintf(w, "%s %g\n", metric, k.Value)
 	}
+	for _, k := range s.counterKPIs() {
+		metric := "guntamatic_" + k.Metric
+		fmt.Fprintf(w, "# HELP %s %s.\n# TYPE %s counter\n", metric, k.Title, metric)
+		fmt.Fprintf(w, "%s %g\n", metric, k.Value)
+	}
 }
 
 func sanitize(name string) string {

@@ -71,6 +71,14 @@ es gibt keine Einzel-Flags mehr. Nur `--config <datei>`, `--data <verzeichnis>` 
 | `loxone.hide` | `[]` | Kanäle (Schlüssel oder Name), die in `/loxone/status` und im UDP-Push fehlen |
 | `loxone.hideUnconnected` | `false` | Platzhalterwerte nicht angeschlossener Fühler (z. B. `Puffermitte=120`) ausblenden |
 | `loxone.maxAgeSeconds` | 3× `pollSeconds` | Datenalter, ab dem Loxone `online=0` erhält (min. `pollSeconds` + `device.timeoutSeconds`) |
+| `counters.heatKWh` | `0` | Startwert des laufenden Wärmezählers `WaermeGesamt` (kWh), z. B. Stand eines Wärmemengenzählers |
+| `counters.pelletsKg` | `0` | Startwert `PelletsGesamt` (kg) |
+| `counters.starts` | `0` | Startwert `StartsGesamt` (Brennerstarts) |
+| `counters.runtimeHours` | `0` | Startwert `LaufzeitGesamt` (h) |
+
+Die `counters.*`-Werte werden nur beim Start gelesen, dürfen nicht negativ sein und
+werden zum selbst gezählten Stand addiert (Details und Zurücksetzen in
+[`loxone.md`](loxone.md)).
 
 Der Schlüssel wird nie im Repo gespeichert: `guntacontrol.yaml` ist gitignored.
 Alternativ füllt die Umgebungsvariable `GUNTAMATIC_WRITE_KEY` den Key, falls

@@ -73,6 +73,11 @@ func run(cfgPath, dataDirOverride string) error {
 		NominalKW:  cfg.Pellets.NominalKW,
 		Efficiency: cfg.Pellets.Efficiency,
 		KWhPerKg:   cfg.Pellets.KWhPerKg,
+	}, store.Totals{
+		HeatKWh:      cfg.Counters.HeatKWh,
+		PelletsKg:    cfg.Counters.PelletsKg,
+		Starts:       cfg.Counters.Starts,
+		RuntimeHours: cfg.Counters.RuntimeHours,
 	})
 	poller.AddSink(hist)
 

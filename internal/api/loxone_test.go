@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"encoding/xml"
 	"errors"
 	"log"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 
 	"guntacontrol/internal/boiler"
 	"guntacontrol/internal/service"
+	"guntacontrol/internal/store"
 )
 
 type fakeSource []boiler.Value
@@ -47,6 +49,26 @@ func loxoneServer(t *testing.T, vals ...boiler.Value) *Server {
 	<-done
 	return NewServer(p, nil, nil, nil, nil, nil, fakeSettings{})
 }
+
+// counterServer is loxoneServer with an in-memory history that ran the burner for one
+// minute at 50 % (10 kW) on top of the given start values.
+func counterServer(t *testing.T) *Server {
+	t.Helper()
+	s := loxoneServer(t, issueChannels()...)
+	h := store.NewHistory(nil, time.Minute, 48*time.Hour,
+		store.PelletModel{NominalKW: 20, Efficiency: 0.8, KWhPerKg: 5},
+		store.Totals{HeatKWh: 1234.5, PelletsKg: 100, Starts: 7, RuntimeHours: 10})
+	t0 := time.Now().Add(-time.Hour)
+	for i, pct := range []float64{0, 50, 0} {
+		h.Add(t0.Add(time.Duration(i)*time.Minute), []boiler.Value{{Name: "Leistung", Value: pct}})
+	}
+	s.history = h
+	return s
+}
+
+// counterLines are the expected counter values: 1234.5 + 0.1667 kWh, 100 + 0.0417 kg,
+// 7 + 1 starts, 10 + 1/60 h.
+var counterLines = []string{"WaermeGesamt=1234.7", "PelletsGesamt=100", "StartsGesamt=8", "LaufzeitGesamt=10.02"}
 
 func issueChannels() []boiler.Value {
 	return []boiler.Value{
@@ -189,5 +211,91 @@ func TestLoxoneStatusOfflineWithoutSuccessfulPoll(t *testing.T) {
 	body := get(t, s.handleLoxoneStatus, "/loxone/status").Body.String()
 	if !strings.HasPrefix(body, "online=0\nage=-1\n") {
 		t.Errorf("status after failed poll:\n%s", body)
+	}
+}
+
+func TestLoxoneCounters(t *testing.T) {
+	s := counterServer(t)
+	body := get(t, s.handleLoxoneStatus, "/loxone/status").Body.String()
+	count := map[string]int{}
+	for _, l := range strings.Split(body, "\n") {
+		count[strings.SplitN(l, "=", 2)[0]]++
+		count[l]++
+	}
+	for _, want := range counterLines {
+		key := strings.SplitN(want, "=", 2)[0]
+		if count[want] != 1 || count[key] != 1 {
+			t.Errorf("status has %q %d times (key %d times), want once:\n%s", want, count[want], count[key], body)
+		}
+	}
+	for name, want := range map[string]string{
+		"waermegesamt": "1234.7", "PELLETSGESAMT": "100", "StartsGesamt": "8", "laufzeitgesamt": "10.02",
+	} {
+		if rec := get(t, s.handleLoxoneGet, "/loxone/get?name="+name); rec.Code != http.StatusOK || rec.Body.String() != want {
+			t.Errorf("get %s = %d %q, want 200 %q", name, rec.Code, rec.Body.String(), want)
+		}
+	}
+
+	help := get(t, s.handleLoxoneHelp, "/loxone").Body.String()
+	for _, want := range []string{"WaermeGesamt=1234.7 [kWh]", "PelletsGesamt=100 [kg]", "StartsGesamt=8 ", "LaufzeitGesamt=10.02 [h]"} {
+		if !strings.Contains(help, want) {
+			t.Errorf("help lacks %q:\n%s", want, help)
+		}
+	}
+
+	metrics := get(t, s.handleMetrics, "/metrics").Body.String()
+	for _, want := range []string{
+		"# TYPE guntamatic_heat_total_kwh counter\nguntamatic_heat_total_kwh 1234.7\n",
+		"# TYPE guntamatic_pellets_total_kg counter\nguntamatic_pellets_total_kg 100\n",
+		"# TYPE guntamatic_burner_starts_total counter\nguntamatic_burner_starts_total 8\n",
+		"# TYPE guntamatic_runtime_total_hours counter\nguntamatic_runtime_total_hours 10.02\n",
+		"# TYPE guntamatic_insight_pellets_today_kg gauge\n",
+	} {
+		if !strings.Contains(metrics, want) {
+			t.Errorf("metrics lack %q:\n%s", want, metrics)
+		}
+	}
+}
+
+func TestLoxoneTemplateCounters(t *testing.T) {
+	body := get(t, counterServer(t).handleLoxoneTemplate, "/loxone/template").Body.String()
+	var tpl vhiTemplate
+	if err := xml.Unmarshal([]byte(body), &tpl); err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]int{}
+	for _, c := range tpl.Cmds {
+		found[c.Check]++
+		if !strings.HasSuffix(c.Check, "Gesamt=") {
+			continue
+		}
+		if c.MinVal != 0 || c.MaxVal < 1e9 || c.Comment != "Zähler" {
+			t.Errorf("%s: MinVal=%v MaxVal=%v Comment=%q, want 0, ≥ 1e9, Zähler", c.Check, c.MinVal, c.MaxVal, c.Comment)
+		}
+	}
+	for _, key := range []string{"WaermeGesamt=", "PelletsGesamt=", "StartsGesamt=", "LaufzeitGesamt="} {
+		if found[key] != 1 {
+			t.Errorf("template has %d commands %q, want 1", found[key], key)
+		}
+	}
+	if strings.Contains(body, "e+") {
+		t.Errorf("template has exponent notation, Loxone wants plain numbers:\n%s", body)
+	}
+}
+
+func TestLoxoneCountersWithoutHistory(t *testing.T) {
+	s := loxoneServer(t, issueChannels()...)
+	for _, body := range []string{
+		get(t, s.handleLoxoneStatus, "/loxone/status").Body.String(),
+		get(t, s.handleLoxoneHelp, "/loxone").Body.String(),
+		get(t, s.handleLoxoneTemplate, "/loxone/template").Body.String(),
+		get(t, s.handleMetrics, "/metrics").Body.String(),
+	} {
+		if strings.Contains(body, "Gesamt") || strings.Contains(body, "_total_") {
+			t.Errorf("counter keys without history:\n%s", body)
+		}
+	}
+	if rec := get(t, s.handleLoxoneGet, "/loxone/get?name=WaermeGesamt"); rec.Code != http.StatusNotFound {
+		t.Errorf("get WaermeGesamt = %d, want 404", rec.Code)
 	}
 }
