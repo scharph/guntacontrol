@@ -68,6 +68,8 @@ es gibt keine Einzel-Flags mehr. Nur `--config <datei>`, `--data <verzeichnis>` 
 | `readOnly` | `true` | Schreibschutz (im UI umschaltbar, wird zurückgeschrieben) |
 | `overview.circuits` | aktive | welche Heizkreise (HK0–HK8) gezeigt werden; leer = nur aktive (konfigurierte, `HPx02 ≠ Kein`) |
 | `loxone.udp` | – | UDP-Push an einen Loxone Miniserver (`host:port`) |
+| `loxone.hide` | `[]` | Kanäle (Schlüssel oder Name), die in `/loxone/status` und im UDP-Push fehlen |
+| `loxone.hideUnconnected` | `false` | Platzhalterwerte nicht angeschlossener Fühler (z. B. `Puffermitte=120`) ausblenden |
 | `loxone.maxAgeSeconds` | 3× `pollSeconds` | Datenalter, ab dem Loxone `online=0` erhält (min. `pollSeconds` + `device.timeoutSeconds`) |
 | `counters.heatKWh` | `0` | Startwert des laufenden Wärmezählers `WaermeGesamt` (kWh), z. B. Stand eines Wärmemengenzählers |
 | `counters.pelletsKg` | `0` | Startwert `PelletsGesamt` (kg) |

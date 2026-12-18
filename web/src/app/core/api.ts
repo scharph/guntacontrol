@@ -67,6 +67,8 @@ export class BoilerService {
   readonly boilerRelease = computed(() => this.snapshot.value().boilerRelease ?? -1);
   // Hot-water tanks (BKx04/BKx06), keyed by tank index.
   readonly dhw = computed(() => this.snapshot.value().dhw ?? {});
+  // Channel names hidden from the Loxone output (/loxone/status, UDP).
+  readonly loxoneHidden = computed(() => this.snapshot.value().loxoneHidden ?? []);
   // Controls may be used only when online, writes are permitted and protection is off.
   readonly canWrite = computed(() => this.online() && this.allowWrite() && !this.readOnly());
 
