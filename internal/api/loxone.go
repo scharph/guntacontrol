@@ -69,28 +69,29 @@ func (s *Server) loxoneHidden(vals []boiler.Value, keys map[string]string) []str
 	return hidden
 }
 
+// LoxoneMeta returns the write protection and the Auswertung and counter key figures
+// as Loxone entries; the UDP push gets them via loxone.UDP.SetMeta.
+func (s *Server) LoxoneMeta() (readOnly bool, kpis []loxone.Entry) {
+	for _, k := range s.loxoneKPIs() {
+		kpis = append(kpis, loxone.Entry{Key: k.Key, Value: loxone.Value(k.Value)})
+	}
+	return s.settings.ReadOnly(), kpis
+}
+
+// loxoneStatus returns the status lines (raw keys) for snap with the channels f leaves
+// visible.
+func (s *Server) loxoneStatus(snap boiler.Snapshot, f loxone.Filter) []loxone.Entry {
+	st := loxone.Status{Updated: snap.Updated, Values: f.Visible(snap.Values)}
+	st.Online, st.Age = loxone.Health(s.poller.LastSuccess(), snap.Err == "", s.settings.LoxoneMaxAge(), time.Now())
+	st.ReadOnly, st.KPIs = s.LoxoneMeta()
+	return loxone.StatusEntries(st)
+}
+
 func (s *Server) handleLoxoneStatus(w http.ResponseWriter, r *http.Request) {
 	snap := s.poller.Snapshot()
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-
-	online, age := loxone.Health(s.poller.LastSuccess(), snap.Err == "", s.settings.LoxoneMaxAge(), time.Now())
-	ro := 0
-	if s.settings.ReadOnly() {
-		ro = 1
-	}
-	entries := []loxone.Entry{
-		{Key: "online", Value: strconv.Itoa(online)},
-		{Key: "age", Value: strconv.FormatInt(age, 10)},
-		{Key: "updated", Value: strconv.FormatInt(snap.Updated.Unix(), 10)},
-		{Key: "readonly", Value: strconv.Itoa(ro)},
-	}
-	kpis := s.loxoneKPIs()
 	keys := s.loxoneKeys(snap.Values)
-	entries = append(entries, loxone.Entries(s.loxoneFilter(keys).Visible(snap.Values))...)
-	for _, k := range kpis {
-		entries = append(entries, loxone.Entry{Key: k.Key, Value: loxone.Value(k.Value)})
-	}
-	for _, l := range loxone.Lines(entries, keys, s.settings.LoxoneLegacyKeys()) {
+	for _, l := range loxone.Lines(s.loxoneStatus(snap, s.loxoneFilter(keys)), keys, s.settings.LoxoneLegacyKeys()) {
 		fmt.Fprintln(w, l)
 	}
 }
@@ -102,29 +103,22 @@ func (s *Server) handleLoxoneGet(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "ERR: need ?name=<channel key or name>", http.StatusBadRequest)
 		return
 	}
-	vals := s.poller.Snapshot().Values
-	kpis := s.loxoneKPIs()
-	keys := s.loxoneKeys(vals)
+	snap := s.poller.Snapshot()
+	keys := s.loxoneKeys(snap.Values)
 	// Old and new keys both resolve, whatever loxone.legacyKeys says.
 	match := func(raw string) bool {
 		return strings.EqualFold(raw, name) || strings.EqualFold(keys[raw], name)
 	}
-	for _, v := range vals {
-		if strings.EqualFold(v.Name, name) || match(loxone.Key(v.Name)) {
+	for _, v := range snap.Values {
+		if strings.EqualFold(v.Name, name) {
 			fmt.Fprint(w, loxone.Value(v.Value))
 			return
 		}
 	}
-	// Derived keys: ProgrammHK<n> aliases and the numeric *Code values.
-	for _, e := range loxone.Entries(vals) {
+	// Any status key (meta, channels incl. hidden ones, derived codes, KPIs).
+	for _, e := range s.loxoneStatus(snap, loxone.Filter{}) {
 		if match(e.Key) {
 			fmt.Fprint(w, e.Value)
-			return
-		}
-	}
-	for _, k := range kpis {
-		if match(k.Key) {
-			fmt.Fprint(w, loxone.Value(k.Value))
 			return
 		}
 	}

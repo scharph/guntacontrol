@@ -84,10 +84,47 @@ func TestUDPSkipsHidden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := string(buf[:n]), "online=1\nage=0\nupdated="+strconv.FormatInt(ts.Unix(), 10)+"\nPufferoben=60\n"; got != want {
+	if got, want := string(buf[:n]), "online=1\nage=0\nupdated="+strconv.FormatInt(ts.Unix(), 10)+"\nreadonly=0\nPufferoben=60\n"; got != want {
 		t.Errorf("payload = %q, want %q", got, want)
 	}
 	if strings.Contains(string(buf[:n]), "Puffermitte") {
 		t.Error("placeholder sent")
+	}
+}
+
+func TestStatusEntries(t *testing.T) {
+	st := Status{
+		Online: 1, Age: 4, Updated: time.Unix(1792589360, 0), ReadOnly: true,
+		Values: []boiler.Value{val("Betrieb", "", "REGELUNG"), val("Puffer oben", "°C", 55.1)},
+		KPIs:   []Entry{{"PelletsHeute", "3.2"}},
+	}
+	var got []string
+	for _, e := range StatusEntries(st) {
+		got = append(got, e.Key+"="+e.Value)
+	}
+	want := "online=1 age=4 updated=1792589360 readonly=1 Betrieb=REGELUNG Pufferoben=55.1 BetriebCode=3 PelletsHeute=3.2"
+	if strings.Join(got, " ") != want {
+		t.Errorf("StatusEntries = %q, want %q", strings.Join(got, " "), want)
+	}
+	st.ReadOnly = false
+	if e := StatusEntries(st)[3]; e != (Entry{"readonly", "0"}) {
+		t.Errorf("readonly entry = %v, want readonly=0", e)
+	}
+}
+
+func TestUDPMeta(t *testing.T) {
+	u, pc := udpPair(t, time.Hour)
+	u.SetMeta(func() (bool, []Entry) { return true, []Entry{{"PelletsHeute", "3.2"}, {"WaermeGesamt", "100"}} })
+	ok := time.Now()
+	u.Add(ok, []boiler.Value{val("Puffer oben", "°C", 60.0)})
+	if got, want := readPacket(t, pc), "online=1\nage=0\nupdated="+strconv.FormatInt(ok.Unix(), 10)+
+		"\nreadonly=1\nPufferoben=60\nPelletsHeute=3.2\nWaermeGesamt=100\n"; got != want {
+		t.Errorf("push = %q, want %q", got, want)
+	}
+	fail := ok.Add(5 * time.Second)
+	u.Fail(fail)
+	if got, want := readPacket(t, pc), "online=0\nage=5\nupdated="+strconv.FormatInt(fail.Unix(), 10)+
+		"\nreadonly=1\nPelletsHeute=3.2\nWaermeGesamt=100\n"; got != want {
+		t.Errorf("fail push = %q, want %q", got, want)
 	}
 }

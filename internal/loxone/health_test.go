@@ -3,6 +3,7 @@ package loxone
 import (
 	"context"
 	"net"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -114,9 +115,11 @@ func TestUDPFailReportsOfflineImmediately(t *testing.T) {
 	ok := time.Now()
 	u.Add(ok, nil)
 	readPacket(t, pc)
-	u.Fail(ok.Add(5 * time.Second))
-	if got := readPacket(t, pc); got != "online=0\nage=5\n" {
-		t.Errorf("fail push = %q, want online=0 age=5", got)
+	fail := ok.Add(5 * time.Second)
+	u.Fail(fail)
+	// Without SetMeta: readonly=0 and no KPIs; never any channels.
+	if got, want := readPacket(t, pc), "online=0\nage=5\nupdated="+strconv.FormatInt(fail.Unix(), 10)+"\nreadonly=0\n"; got != want {
+		t.Errorf("fail push = %q, want %q", got, want)
 	}
 	u.Add(time.Now(), nil)
 	if got := readPacket(t, pc); !strings.HasPrefix(got, "online=1\n") {

@@ -7,13 +7,16 @@ import (
 	"encoding/xml"
 	"errors"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"guntacontrol/internal/boiler"
+	"guntacontrol/internal/loxone"
 	"guntacontrol/internal/service"
 	"guntacontrol/internal/store"
 )
@@ -303,6 +306,80 @@ func TestLoxoneCountersWithoutHistory(t *testing.T) {
 	}
 }
 
+// udpServer polls src once into a Server with a SQLite history (so KPIs exist) and a
+// UDP push wired like main.go; it returns the server and the Miniserver side socket.
+func udpServer(t *testing.T, src service.Source) (*Server, net.PacketConn) {
+	t.Helper()
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Skip("no UDP:", err)
+	}
+	t.Cleanup(func() { pc.Close() })
+	db, err := store.OpenDB(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	h := store.NewHistory(db, time.Minute, 48*time.Hour, store.PelletModel{NominalKW: 20, Efficiency: 0.8, KWhPerKg: 5}, store.Totals{})
+
+	p := service.NewPoller(src, time.Hour)
+	s := NewServer(p, nil, nil, h, nil, nil, fakeSettings{hide: []string{"Betriebszeit"}})
+	u, err := loxone.NewUDP(pc.LocalAddr().String(), time.Hour, s.loxoneFilter(nil), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.SetMeta(s.LoxoneMeta)
+	p.AddSink(h)
+	p.AddSink(u)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	p.Run(ctx) // one poll, then returns
+	return s, pc
+}
+
+// udpKeys collects the keys of all datagrams of one push.
+func udpKeys(t *testing.T, pc net.PacketConn) map[string]bool {
+	t.Helper()
+	keys := map[string]bool{}
+	buf := make([]byte, 65535)
+	for wait := 2 * time.Second; ; wait = 200 * time.Millisecond {
+		pc.SetReadDeadline(time.Now().Add(wait))
+		n, _, err := pc.ReadFrom(buf)
+		if err != nil {
+			break
+		}
+		for _, l := range strings.Split(strings.TrimSuffix(string(buf[:n]), "\n"), "\n") {
+			keys[strings.SplitN(l, "=", 2)[0]] = true
+		}
+	}
+	if len(keys) == 0 {
+		t.Fatal("no UDP push")
+	}
+	return keys
+}
+
+func bodyKeys(body string) map[string]bool {
+	keys := map[string]bool{}
+	for _, l := range strings.Split(strings.TrimSuffix(body, "\n"), "\n") {
+		keys[strings.SplitN(l, "=", 2)[0]] = true
+	}
+	return keys
+}
+
+func sameKeys(t *testing.T, status, udp map[string]bool) {
+	t.Helper()
+	for k := range status {
+		if !udp[k] {
+			t.Errorf("UDP lacks %s", k)
+		}
+	}
+	for k := range udp {
+		if !status[k] {
+			t.Errorf("UDP has extra %s", k)
+		}
+	}
+}
+
 // pumpeChannels has PWarmwasser0 before Warmwasser0 and an X collision Foo1/PFoo1.
 func pumpeChannels() []boiler.Value {
 	return []boiler.Value{
@@ -329,6 +406,69 @@ func TestLoxoneStatusRenamedKeys(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("legacy status lacks %q:\n%s", want, body)
 		}
+	}
+}
+
+func TestLoxoneUDPMatchesStatus(t *testing.T) {
+	s, pc := udpServer(t, fakeSource(issueChannels()))
+	udp := udpKeys(t, pc)
+	status := get(t, s.handleLoxoneStatus, "/loxone/status").Body.String()
+	sameKeys(t, bodyKeys(status), udp)
+	for _, k := range []string{"online", "age", "updated", "readonly", "BetriebCode", "PelletsHeute", "WaermeHeute", "StartsHeute", "TaktGestern", "WaermeGesamt"} {
+		if !udp[k] {
+			t.Errorf("push lacks %s", k)
+		}
+	}
+	if udp["Betriebszeit"] {
+		t.Error("hidden channel pushed")
+	}
+	if !strings.Contains(status, "readonly=1\n") {
+		t.Errorf("status lacks readonly=1:\n%s", status)
+	}
+}
+
+func TestLoxoneUDPFailMatchesStatus(t *testing.T) {
+	s, pc := udpServer(t, errSource{})
+	udp := udpKeys(t, pc)
+	status := get(t, s.handleLoxoneStatus, "/loxone/status").Body.String()
+	sameKeys(t, bodyKeys(status), udp)
+	if !strings.HasPrefix(status, "online=0\n") {
+		t.Errorf("status after failed poll:\n%s", status)
+	}
+	for _, k := range []string{"online", "age", "updated", "readonly", "PelletsHeute", "WaermeGesamt"} {
+		if !udp[k] {
+			t.Errorf("fail push lacks %s", k)
+		}
+	}
+	if udp["Betrieb"] || udp["BetriebCode"] {
+		t.Error("fail push has channels")
+	}
+}
+
+func TestLoxoneGetMeta(t *testing.T) {
+	s, _ := udpServer(t, fakeSource(issueChannels()))
+	status := get(t, s.handleLoxoneStatus, "/loxone/status").Body.String()
+	pellets := ""
+	for _, l := range strings.Split(status, "\n") {
+		if v, ok := strings.CutPrefix(l, "PelletsHeute="); ok {
+			pellets = v
+		}
+	}
+	for name, want := range map[string]string{
+		"online":               "1",
+		"READONLY":             "1",
+		"PelletsHeute":         pellets,
+		"BetriebCode":          "3",
+		"au%C3%9Fentemperatur": "18.4",
+		"aussentemperatur":     "18.4",
+		"Betriebszeit":         "1234", // hidden from status/UDP, still readable here
+	} {
+		if rec := get(t, s.handleLoxoneGet, "/loxone/get?name="+name); rec.Code != http.StatusOK || rec.Body.String() != want {
+			t.Errorf("get %s = %d %q, want 200 %q", name, rec.Code, rec.Body.String(), want)
+		}
+	}
+	if rec := get(t, s.handleLoxoneGet, "/loxone/get?name=Nix"); rec.Code != http.StatusNotFound || rec.Body.String() != "ERR: unknown channel Nix\n" {
+		t.Errorf("get Nix = %d %q, want 404 ERR: unknown channel Nix", rec.Code, rec.Body.String())
 	}
 }
 

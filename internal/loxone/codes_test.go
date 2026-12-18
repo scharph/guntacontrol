@@ -234,7 +234,7 @@ func TestUDPAddSendsEntries(t *testing.T) {
 	if packets < 2 {
 		t.Fatalf("expected several datagrams, got %d", packets)
 	}
-	want := []string{"online=1", "age=0", "updated=" + strconv.FormatInt(ts.Unix(), 10)}
+	want := []string{"online=1", "age=0", "updated=" + strconv.FormatInt(ts.Unix(), 10), "readonly=0"}
 	for _, e := range Entries(vals) {
 		want = append(want, e.Key+"="+e.Value)
 	}
