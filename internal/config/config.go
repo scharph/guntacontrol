@@ -73,6 +73,9 @@ type Counters struct {
 	PelletsKg    float64 `yaml:"pelletsKg" json:"pelletsKg"`
 	Starts       int     `yaml:"starts" json:"starts"`
 	RuntimeHours float64 `yaml:"runtimeHours" json:"runtimeHours"`
+	// Backfill computes the counters once from the stored history when the counters
+	// table is empty (first start), instead of counting from zero.
+	Backfill bool `yaml:"backfill" json:"backfill"`
 }
 
 type Config struct {

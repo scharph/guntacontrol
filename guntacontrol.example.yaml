@@ -43,6 +43,9 @@ counters:
   pelletsKg: 0         # pellets used so far
   starts: 0            # burner starts so far
   runtimeHours: 0      # burner runtime so far
+  # Compute the counters once from the stored history (last retentionDays) when the
+  # counters table is empty; the start values above are still added on top.
+  backfill: false
 
 loxone:
   udp: ""              # push live values to a Loxone Miniserver (host:port), empty = off

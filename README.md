@@ -76,6 +76,7 @@ es gibt keine Einzel-Flags mehr. Nur `--config <datei>`, `--data <verzeichnis>` 
 | `counters.pelletsKg` | `0` | Startwert `PelletsGesamt` (kg) |
 | `counters.starts` | `0` | Startwert `StartsGesamt` (Brennerstarts) |
 | `counters.runtimeHours` | `0` | Startwert `LaufzeitGesamt` (h) |
+| `counters.backfill` | `false` | bei leerer Tabelle `counters` die Zähler einmalig beim Start aus dem vorhandenen Verlauf nachrechnen statt bei 0 zu beginnen |
 
 Die `counters.*`-Werte werden nur beim Start gelesen, dürfen nicht negativ sein und
 werden zum selbst gezählten Stand addiert (Details und Zurücksetzen in

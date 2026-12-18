@@ -63,7 +63,7 @@ func counterServer(t *testing.T, extra ...boiler.Value) *Server {
 	s := loxoneServer(t, append(issueChannels(), extra...)...)
 	h := store.NewHistory(nil, time.Minute, 48*time.Hour,
 		store.PelletModel{NominalKW: 20, Efficiency: 0.8, KWhPerKg: 5},
-		store.Totals{HeatKWh: 1234.5, PelletsKg: 100, Starts: 7, RuntimeHours: 10})
+		store.Totals{HeatKWh: 1234.5, PelletsKg: 100, Starts: 7, RuntimeHours: 10}, false)
 	t0 := time.Now().Add(-time.Hour)
 	for i, pct := range []float64{0, 50, 0} {
 		h.Add(t0.Add(time.Duration(i)*time.Minute), []boiler.Value{{Name: "Leistung", Value: pct}})
@@ -320,7 +320,7 @@ func udpServer(t *testing.T, src service.Source) (*Server, net.PacketConn) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	h := store.NewHistory(db, time.Minute, 48*time.Hour, store.PelletModel{NominalKW: 20, Efficiency: 0.8, KWhPerKg: 5}, store.Totals{})
+	h := store.NewHistory(db, time.Minute, 48*time.Hour, store.PelletModel{NominalKW: 20, Efficiency: 0.8, KWhPerKg: 5}, store.Totals{}, false)
 
 	p := service.NewPoller(src, time.Hour)
 	s := NewServer(p, nil, nil, h, nil, nil, fakeSettings{hide: []string{"Betriebszeit"}})
