@@ -89,6 +89,11 @@ func TestCodes(t *testing.T) {
 		{"ProgammHK1", "WARMWASSER", "ProgrammHK1Code", "-1"},
 		{"ProgammHK1", float64(2.5), "ProgrammHK1Code", "-1"},
 		{"ProgammHK1", "", "ProgrammHK1Code", "-1"},
+		// bool from the Flex classification: false = AUS, true has no label
+		{"ProgammHK0", false, "ProgrammHK0Code", "0"},
+		{"Programm", false, "ProgrammCode", "0"},
+		{"Betrieb", false, "BetriebCode", "0"},
+		{"Betrieb", true, "BetriebCode", "-1"},
 	}
 	for _, tc := range tests {
 		buf := captureLog(t)

@@ -286,7 +286,7 @@ func (b *FlexBackend) Poll(ctx context.Context) ([]boiler.Value, error) {
 		}
 		v := boiler.Value{ID: i, Name: name, Unit: b.units[i]}
 		if i < len(data) {
-			v.Type, v.Value = classify(strings.TrimSpace(data[i]))
+			v.Type, v.Value = classify(name, strings.TrimSpace(data[i]))
 		}
 		out = append(out, v)
 	}
@@ -295,17 +295,26 @@ func (b *FlexBackend) Poll(ctx context.Context) ([]boiler.Value, error) {
 
 // classify infers a type and typed value from a raw CSV field. The Flex API encodes
 // states as "EIN"/"AUS" text, numbers as decimal strings, and identifiers as text.
-func classify(s string) (string, any) {
+// Text state channels (Betrieb, Programm, Progamm…/Programm…) keep "EIN"/"AUS" as
+// text, since there "AUS" is a state label, not a switch value.
+func classify(name, s string) (string, any) {
 	switch strings.ToUpper(s) {
 	case "":
 		return "string", ""
-	case "EIN":
-		return "bool", true
-	case "AUS":
-		return "bool", false
+	case "EIN", "AUS":
+		if textState(name) {
+			return "string", s
+		}
+		return "bool", strings.EqualFold(s, "EIN")
 	}
 	if f, err := strconv.ParseFloat(s, 64); err == nil {
 		return "float", f
 	}
 	return "string", s
+}
+
+// textState reports whether a channel carries a text state (operating state or
+// program) rather than a switch.
+func textState(name string) bool {
+	return name == "Betrieb" || strings.HasPrefix(name, "Programm") || strings.HasPrefix(name, "Progamm")
 }
