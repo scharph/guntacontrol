@@ -35,5 +35,23 @@ pellets:
   efficiency: 0.9      # assumed seasonal efficiency
   kwhPerKg: 4.8        # calorific value, ENplus A1 ≈ 4.8 kWh/kg
 
+# Start values of the running counters (Loxone WaermeGesamt, PelletsGesamt,
+# StartsGesamt, LaufzeitGesamt). Output = counted by guntacontrol + start value.
+# Read only at start; must not be negative. Omit the block for 0.
+counters:
+  heatKWh: 0           # start value heat, e.g. reading of a heat meter
+  pelletsKg: 0         # pellets used so far
+  starts: 0            # burner starts so far
+  runtimeHours: 0      # burner runtime so far
+
 loxone:
   udp: ""              # push live values to a Loxone Miniserver (host:port), empty = off
+  # Channels left out of /loxone/status and the UDP push (Loxone key or channel name):
+  hide: []             # e.g. [Puffermitte, Warmwasser1, VorlaufIst8]
+  # Also leave out sensors that report the boiler's "not connected" placeholder
+  # (Puffer/Warmwasser/Vorlauf 120, -20 or -100 °C; Raumtemp -9 °C).
+  hideUnconnected: false
+  maxAgeSeconds: 0     # data age after which Loxone gets online=0; 0 = 3× pollSeconds
+  # Also send renamed keys under their old name (e.g. PWarmwasser0 next to PumpeWW0)
+  # during the migration; risky, Loxone then depends on the line order.
+  legacyKeys: false

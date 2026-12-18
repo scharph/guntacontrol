@@ -41,6 +41,10 @@ cp guntacontrol.example.yaml guntacontrol.yaml   # anpassen
 ./guntacontrol                              # liest ./guntacontrol.yaml
 ```
 
+`go vet ./...` und `go test ./...` laufen auch ohne gebautes UI: ein Platzhalter in
+`web/dist/web/browser/` hält `go:embed` zufrieden. Ein so gebautes Binary liefert
+dann aber kein Web-UI aus.
+
 Details zum Web-UI in [`web/README.md`](web/README.md), zur Loxone-Anbindung in
 [`loxone.md`](loxone.md).
 
@@ -64,6 +68,18 @@ es gibt keine Einzel-Flags mehr. Nur `--config <datei>`, `--data <verzeichnis>` 
 | `readOnly` | `true` | Schreibschutz (im UI umschaltbar, wird zurückgeschrieben) |
 | `overview.circuits` | aktive | welche Heizkreise (HK0–HK8) gezeigt werden; leer = nur aktive (konfigurierte, `HPx02 ≠ Kein`) |
 | `loxone.udp` | – | UDP-Push an einen Loxone Miniserver (`host:port`) |
+| `loxone.hide` | `[]` | Kanäle (Schlüssel oder Name), die in `/loxone/status` und im UDP-Push fehlen |
+| `loxone.hideUnconnected` | `false` | Platzhalterwerte nicht angeschlossener Fühler (z. B. `Puffermitte=120`) ausblenden |
+| `loxone.legacyKeys` | `false` | umbenannte Schlüssel (z. B. `PWarmwasser0` → `PumpeWW0`) übergangsweise zusätzlich unter dem alten Namen senden (riskant, siehe [`loxone.md`](loxone.md)) |
+| `loxone.maxAgeSeconds` | 3× `pollSeconds` | Datenalter, ab dem Loxone `online=0` erhält (min. `pollSeconds` + `device.timeoutSeconds`) |
+| `counters.heatKWh` | `0` | Startwert des laufenden Wärmezählers `WaermeGesamt` (kWh), z. B. Stand eines Wärmemengenzählers |
+| `counters.pelletsKg` | `0` | Startwert `PelletsGesamt` (kg) |
+| `counters.starts` | `0` | Startwert `StartsGesamt` (Brennerstarts) |
+| `counters.runtimeHours` | `0` | Startwert `LaufzeitGesamt` (h) |
+
+Die `counters.*`-Werte werden nur beim Start gelesen, dürfen nicht negativ sein und
+werden zum selbst gezählten Stand addiert (Details und Zurücksetzen in
+[`loxone.md`](loxone.md)).
 
 Der Schlüssel wird nie im Repo gespeichert: `guntacontrol.yaml` ist gitignored.
 Alternativ füllt die Umgebungsvariable `GUNTAMATIC_WRITE_KEY` den Key, falls

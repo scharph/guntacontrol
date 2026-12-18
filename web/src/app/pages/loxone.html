@@ -86,59 +86,35 @@
 <section class="card">
   <h3>5 · Kanal-Schlüssel ({{ channels().length }})</h3>
   <p class="muted">Diese Schlüssel aus dem aktuellen Snapshot als Befehlserkennung
-     verwenden (mit <code>=</code>).</p>
+     verwenden (mit <code>=</code>). Textkanäle wie Betrieb und Programme gibt es
+     zusätzlich als Zahl (<code>…Code</code>, Zuordnung je Zeile; <code>-1</code> =
+     unbekannter Wert) – direkt vergleichbar mit den Werten unter 3.</p>
+  @if (hiddenCount()) {
+    <p class="muted">{{ hiddenCount() }} Kanäle sind ausgeblendet und fehlen in
+       <code>/loxone/status</code> und im UDP-Push (<code>loxone.hide</code> /
+       <code>loxone.hideUnconnected</code> in der Konfiguration).</p>
+  }
   <div class="scroll">
     <table>
-      <thead><tr><th>Loxone-Schlüssel</th><th>Kanal</th><th>Einheit</th></tr></thead>
+      <thead><tr><th>Loxone-Schlüssel</th><th>Kanal</th><th>Einheit</th><th>Loxone</th></tr></thead>
       <tbody>
         @for (c of channels(); track c.key) {
-          <tr>
+          <tr [class.hidden-ch]="c.hidden">
             <td><code>{{ c.key }}</code></td>
             <td>
               {{ c.name }}
-              @if (c.code) {
-                <button class="link small" (click)="showCodes(c.code)">Codes</button>
+              @if (c.codes) {
+                <br /><span class="muted codes">{{ c.codes }}</span>
               }
             </td>
             <td class="muted">{{ c.unit }}</td>
+            <td>
+              @if (c.hidden) {
+                <span class="badge" title="Nicht in /loxone/status und UDP enthalten">ausgeblendet</span>
+              }
+            </td>
           </tr>
         }
-      </tbody>
-    </table>
-  </div>
-
-  <h4 id="codes">Codes für Betrieb und Programme</h4>
-  <p class="muted">Loxone liest mit <code>Schlüssel=\v</code> nur Zahlen. Deshalb gibt es zu
-     den Textkanälen zusätzlich <code>…Code</code>-Schlüssel (ohne Einheit). Die Programm-Codes
-     entsprechen den Werten für <code>/loxone/set</code>. Der falsch geschriebene Kanal
-     <code>ProgammHK&lt;n&gt;</code> erscheint zusätzlich als <code>ProgrammHK&lt;n&gt;</code>.
-     Unbekannter Wert → <code>-1</code> (mit Logeintrag am Server).</p>
-  <div class="codes">
-    <table id="codes-betrieb">
-      <thead><tr><th>BetriebCode</th><th>Betrieb</th></tr></thead>
-      <tbody>
-        @for (m of betriebCodes; track m.value) {
-          <tr><td class="r">{{ m.value }}</td><td>{{ m.label }}</td></tr>
-        }
-        <tr><td class="r">-1</td><td class="muted">unbekannt</td></tr>
-      </tbody>
-    </table>
-    <table id="codes-programm">
-      <thead><tr><th>ProgrammCode</th><th>Programm (PR001)</th></tr></thead>
-      <tbody>
-        @for (m of programModes; track m.value) {
-          <tr><td class="r">{{ m.value }}</td><td>{{ m.value === 6 ? 'WW Nachladen / WW Nachlauf' : m.label }}</td></tr>
-        }
-        <tr><td class="r">-1</td><td class="muted">unbekannt</td></tr>
-      </tbody>
-    </table>
-    <table id="codes-heizkreis">
-      <thead><tr><th>ProgrammHK&lt;n&gt;Code</th><th>Heizkreis (HK&lt;n&gt;01)</th></tr></thead>
-      <tbody>
-        @for (m of circuitModes; track m.value) {
-          <tr><td class="r">{{ m.value }}</td><td>{{ m.label }}</td></tr>
-        }
-        <tr><td class="r">-1</td><td class="muted">unbekannt</td></tr>
       </tbody>
     </table>
   </div>

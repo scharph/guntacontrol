@@ -73,14 +73,27 @@ func run(cfgPath, dataDirOverride string) error {
 		NominalKW:  cfg.Pellets.NominalKW,
 		Efficiency: cfg.Pellets.Efficiency,
 		KWhPerKg:   cfg.Pellets.KWhPerKg,
+	}, store.Totals{
+		HeatKWh:      cfg.Counters.HeatKWh,
+		PelletsKg:    cfg.Counters.PelletsKg,
+		Starts:       cfg.Counters.Starts,
+		RuntimeHours: cfg.Counters.RuntimeHours,
 	})
 	poller.AddSink(hist)
 
+	if cfg.Loxone.LegacyKeys {
+		log.Printf("loxone: legacyKeys is on – renamed keys (e.g. PWarmwasser0) are also sent under their old name; Loxone then depends on the line order, migrate and switch it off")
+	}
+
 	// Optional UDP push to a Loxone Miniserver on every poll.
+	var udp *loxone.UDP
 	if cfg.Loxone.UDP != "" {
-		if u, err := loxone.NewUDP(cfg.Loxone.UDP); err != nil {
+		if u, err := loxone.NewUDP(cfg.Loxone.UDP, cfg.LoxoneMaxAge(), loxone.Filter{
+			Hide: cfg.Loxone.Hide, HideUnconnected: cfg.Loxone.HideUnconnected,
+		}, cfg.Loxone.LegacyKeys); err != nil {
 			log.Printf("loxone-udp: disabled (%v)", err)
 		} else {
+			udp = u
 			poller.AddSink(u)
 			log.Printf("loxone udp push -> %s", cfg.Loxone.UDP)
 		}
@@ -89,11 +102,17 @@ func run(cfgPath, dataDirOverride string) error {
 	audit := store.NewAuditLog(db)
 
 	srv := api.NewServer(poller, fb, fb, hist, audit, web.FS(), cfgStore)
+	if udp != nil {
+		udp.SetMeta(srv.LoxoneMeta) // readonly + KPIs, same as /loxone/status
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
 	go poller.Run(ctx)
+	if udp != nil {
+		go udp.Watch(ctx, cfg.PollInterval())
+	}
 	go hist.RunMaintenance(ctx.Done(), 10*time.Minute)
 
 	httpSrv := &http.Server{

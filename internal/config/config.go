@@ -32,6 +32,19 @@ type Device struct {
 type Loxone struct {
 	// UDP is the Miniserver target as host:port (e.g. 192.168.0.10:7000); empty = off.
 	UDP string `yaml:"udp" json:"udp"`
+	// Hide lists channels (Loxone key or channel name) left out of /loxone/status and
+	// the UDP push, e.g. [Puffermitte, Warmwasser1].
+	Hide []string `yaml:"hide" json:"hide"`
+	// HideUnconnected also leaves out channels that currently report the boiler's
+	// placeholder for a not-connected sensor (e.g. 120, -20, -100, -9 °C).
+	HideUnconnected bool `yaml:"hideUnconnected" json:"hideUnconnected"`
+	// MaxAgeSeconds is how old the last successful poll may be before Loxone sees
+	// online=0; 0 = 3× pollSeconds. Never below pollSeconds + device timeout.
+	MaxAgeSeconds int `yaml:"maxAgeSeconds" json:"maxAgeSeconds"`
+	// LegacyKeys also sends renamed keys under their old name (e.g. PWarmwasser0 next to
+	// PumpeWW0) in /loxone/status and the UDP push, for a migration period. Risky: the
+	// old keys end with other keys, so Loxone relies on the line order.
+	LegacyKeys bool `yaml:"legacyKeys" json:"legacyKeys"`
 }
 
 // Overview configures the dashboard (start page).
@@ -53,6 +66,15 @@ type Pellets struct {
 	KWhPerKg float64 `yaml:"kwhPerKg" json:"kwhPerKg"`
 }
 
+// Counters are the start values of the running counters (Loxone WaermeGesamt etc.),
+// added to what guntacontrol has counted itself. Read once at start.
+type Counters struct {
+	HeatKWh      float64 `yaml:"heatKWh" json:"heatKWh"`
+	PelletsKg    float64 `yaml:"pelletsKg" json:"pelletsKg"`
+	Starts       int     `yaml:"starts" json:"starts"`
+	RuntimeHours float64 `yaml:"runtimeHours" json:"runtimeHours"`
+}
+
 type Config struct {
 	Listen  string `yaml:"listen" json:"listen"`   // HTTP address of the UI and API
 	DataDir string `yaml:"dataDir" json:"dataDir"` // SQLite history + audit database
@@ -70,6 +92,7 @@ type Config struct {
 	Loxone   Loxone   `yaml:"loxone" json:"loxone"`
 	Overview Overview `yaml:"overview" json:"overview"`
 	Pellets  Pellets  `yaml:"pellets" json:"pellets"`
+	Counters Counters `yaml:"counters" json:"counters"`
 }
 
 func (c *Config) applyDefaults() {
@@ -110,6 +133,20 @@ func (c *Config) applyDefaults() {
 // PollInterval is PollSeconds as a duration.
 func (c Config) PollInterval() time.Duration { return time.Duration(c.PollSeconds) * time.Second }
 
+// LoxoneMaxAge is the data age after which Loxone reports online=0
+// (loxone.maxAgeSeconds, default 3× the poll interval). It is at least one poll
+// interval plus the boiler timeout, so a healthy poller never flaps to online=0.
+func (c Config) LoxoneMaxAge() time.Duration {
+	d := 3 * c.PollInterval()
+	if c.Loxone.MaxAgeSeconds > 0 {
+		d = time.Duration(c.Loxone.MaxAgeSeconds) * time.Second
+	}
+	if min := c.PollInterval() + c.Timeout(); d < min {
+		d = min
+	}
+	return d
+}
+
 // Timeout is the per-request boiler timeout as a duration.
 func (c Config) Timeout() time.Duration { return time.Duration(c.Device.TimeoutSeconds) * time.Second }
 
@@ -125,6 +162,14 @@ func (c Config) IsReadOnly() bool { return c.ReadOnly == nil || *c.ReadOnly }
 func (c Config) Validate() error {
 	if c.Device.Host == "" {
 		return errors.New("device.host must be set")
+	}
+	for name, v := range map[string]float64{
+		"heatKWh": c.Counters.HeatKWh, "pelletsKg": c.Counters.PelletsKg,
+		"starts": float64(c.Counters.Starts), "runtimeHours": c.Counters.RuntimeHours,
+	} {
+		if v < 0 {
+			return fmt.Errorf("counters.%s must not be negative (start value of the running counter)", name)
+		}
 	}
 	return nil
 }
@@ -209,5 +254,18 @@ func (s *Store) SetReadOnly(on bool) error {
 	return err
 }
 
+// LoxoneHide returns the channels hidden from Loxone and whether placeholder
+// readings of unconnected sensors are hidden too.
+func (s *Store) LoxoneHide() ([]string, bool) {
+	l := s.Get().Loxone
+	return l.Hide, l.HideUnconnected
+}
+
+// LoxoneLegacyKeys reports whether renamed Loxone keys are also sent under their old name.
+func (s *Store) LoxoneLegacyKeys() bool { return s.Get().Loxone.LegacyKeys }
+
 // OverviewCircuits returns the heating circuits shown on the dashboard.
 func (s *Store) OverviewCircuits() []int { return s.Get().Overview.Circuits }
+
+// LoxoneMaxAge returns the data age after which Loxone reports online=0.
+func (s *Store) LoxoneMaxAge() time.Duration { return s.Get().LoxoneMaxAge() }

@@ -1,12 +1,18 @@
 package api
 
+import (
+	"math"
+
+	"guntacontrol/internal/store"
+)
+
 // Auswertung key figures as flat values for the plain-text surfaces (Loxone, metrics).
 // The full payload stays available as JSON at /api/insights; this exposes the numbers
 // a Miniserver or Prometheus typically wants, with stable keys (0 when no data yet).
 
 type kpi struct {
 	Key    string // Loxone key (letters/digits only)
-	Metric string // Prometheus suffix: guntamatic_insight_<Metric>
+	Metric string // Prometheus suffix: guntamatic_insight_<Metric> (counters: guntamatic_<Metric>)
 	Title  string // German label for templates/help
 	Unit   string
 	Value  float64
@@ -25,10 +31,15 @@ func (s *Server) insightKPIs() []kpi {
 		return nil
 	}
 	in := s.history.Insights(kpiDays)
-	n := len(in.Days)
-	if n < 2 {
+	if len(in.Days) < 2 {
 		return nil
 	}
+	return insightKPIsOf(in)
+}
+
+// insightKPIsOf builds the key figures from at least two days of insights.
+func insightKPIsOf(in store.Insights) []kpi {
+	n := len(in.Days)
 	today, yday := in.Days[n-1], in.Days[n-2]
 	f := func(p *float64) float64 {
 		if p == nil {
@@ -60,4 +71,32 @@ func (s *Server) insightKPIs() []kpi {
 		{"Pellets7TageProHGT", "pellets_7d_kg_per_degree_day", "Pellets pro Heizgradtag (7 Tage)", "kg/Kd", f(sum.KgPerDegree)},
 		{"Starts7TageProTag", "starts_7d_per_day", "Brennerstarts Ø pro Tag (7 Tage)", "", f(sum.StartsPerDay)},
 	}
+}
+
+// counterKPIs returns the running counters (start value from the configuration
+// included), rounded for output only, or nil when the history is disabled.
+func (s *Server) counterKPIs() []kpi {
+	if s.history == nil {
+		return nil
+	}
+	t := s.history.Totals()
+	return []kpi{
+		{"WaermeGesamt", "heat_total_kwh", "Wärme gesamt", "kWh", math.Round(t.HeatKWh*10) / 10},
+		{"PelletsGesamt", "pellets_total_kg", "Pellets gesamt", "kg", math.Round(t.PelletsKg*10) / 10},
+		{"StartsGesamt", "burner_starts_total", "Brennerstarts gesamt", "", float64(t.Starts)},
+		{"LaufzeitGesamt", "runtime_total_hours", "Laufzeit gesamt", "h", math.Round(t.RuntimeHours*100) / 100},
+	}
+}
+
+// kpiKeys lists the Loxone keys of all key figures without computing them (Insights is
+// costly), or nil when the history is disabled.
+func (s *Server) kpiKeys() []string {
+	if s.history == nil {
+		return nil
+	}
+	var keys []string
+	for _, k := range append(insightKPIsOf(store.Insights{Days: make([]store.DayInsight, 2)}), s.counterKPIs()...) {
+		keys = append(keys, k.Key)
+	}
+	return keys
 }

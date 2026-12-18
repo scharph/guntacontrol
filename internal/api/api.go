@@ -57,6 +57,13 @@ type SettingsStore interface {
 	SetReadOnly(on bool) error
 	// OverviewCircuits lists the heating circuits (0-based) shown on the dashboard.
 	OverviewCircuits() []int
+	// LoxoneHide lists channels hidden from Loxone and whether placeholder readings
+	// of unconnected sensors are hidden too.
+	LoxoneHide() ([]string, bool)
+	// LoxoneMaxAge is the data age after which Loxone reports online=0.
+	LoxoneMaxAge() time.Duration
+	// LoxoneLegacyKeys also sends renamed Loxone keys under their old name.
+	LoxoneLegacyKeys() bool
 }
 
 // Server wires the poller, the SQLite-backed history/audit stores and the embedded UI
@@ -312,6 +319,8 @@ type valuesResponse struct {
 	CircuitSetpoints map[int]boiler.CircuitSetpoint `json:"circuitSetpoints"`
 	BoilerRelease    int                            `json:"boilerRelease"` // K0010: 0=AUTO 1=AUS 2=DAUER, -1 unknown
 	DHW              map[int]boiler.DHW             `json:"dhw"`
+	LoxoneHidden     []string                       `json:"loxoneHidden"` // channel names left out of the Loxone output
+	LoxoneKeys       map[string]string              `json:"loxoneKeys"`   // channel name -> final Loxone key
 }
 
 func (s *Server) handleValues(w http.ResponseWriter, r *http.Request) {
@@ -321,8 +330,10 @@ func (s *Server) handleValues(w http.ResponseWriter, r *http.Request) {
 	programs, _ := s.sched.CircuitPrograms(r.Context())
 	setpoints, _ := s.sched.CircuitSetpoints(r.Context())
 	release, dhw, _ := s.sched.BoilerControls(r.Context())
+	snap := s.poller.Snapshot()
+	keys := s.loxoneKeys(snap.Values)
 	writeJSON(w, http.StatusOK, valuesResponse{
-		Snapshot:         s.poller.Snapshot(),
+		Snapshot:         snap,
 		ReadOnly:         s.settings.ReadOnly(),
 		AllowWrite:       s.settings.AllowWrite(),
 		Circuits:         s.effectiveCircuits(r.Context()),
@@ -331,6 +342,8 @@ func (s *Server) handleValues(w http.ResponseWriter, r *http.Request) {
 		CircuitSetpoints: setpoints,
 		BoilerRelease:    release,
 		DHW:              dhw,
+		LoxoneHidden:     s.loxoneHidden(snap.Values, keys),
+		LoxoneKeys:       loxoneChannelKeys(snap.Values, keys),
 	})
 }
 
@@ -488,6 +501,11 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	for _, k := range s.insightKPIs() {
 		metric := "guntamatic_insight_" + k.Metric
 		fmt.Fprintf(w, "# HELP %s %s.\n# TYPE %s gauge\n", metric, k.Title, metric)
+		fmt.Fprintf(w, "%s %g\n", metric, k.Value)
+	}
+	for _, k := range s.counterKPIs() {
+		metric := "guntamatic_" + k.Metric
+		fmt.Fprintf(w, "# HELP %s %s.\n# TYPE %s counter\n", metric, k.Title, metric)
 		fmt.Fprintf(w, "%s %g\n", metric, k.Value)
 	}
 }

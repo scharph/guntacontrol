@@ -1,111 +1,178 @@
 package loxone
 
 import (
+	"fmt"
 	"log"
+	"math"
+	"regexp"
 	"strconv"
 	"strings"
 
 	"guntacontrol/internal/boiler"
 )
 
-// Line is one "Key=Value" line as served to Loxone.
-type Line struct {
-	Key, Value string
+// Entry is one "Key=Value" line for Loxone.
+type Entry struct {
+	Key   string
+	Value string
 }
 
-// Fixed numeric codes, because a Loxone input with "Key=\v" only reads numbers. Program
-// codes match the values written via PR001 and HK<n>01.
-var (
-	betriebCodes = map[string]int{
-		"AUS": 0, "START": 1, "ZÜNDUNG": 2, "REGELUNG": 3, "NACHLAUF": 4, "STÖRUNG": 5,
-	}
-	programCodes = map[string]int{
-		"AUS": 0, "NORMAL": 1, "WARMWASSER": 2, "HEIZEN": 3, "ABSENKEN": 4,
-		"ABSENKEN BIS": 5, "WW NACHLADEN": 6, "WW NACHLAUF": 6, "ROSTREINIGUNG": 7,
-		"HANDBETRIEB": 8,
-	}
-	circuitCodes = map[string]int{
-		"AUS": 0, "NORMAL": 1, "HEIZEN": 2, "ABSENKEN": 3, "ABSENKEN BIS": 4,
-	}
-)
+// BetriebCodes maps the boiler state (channel "Betrieb") to BetriebCode. Codes are
+// stable; newly confirmed states get numbers from 6 on.
+var BetriebCodes = [][]string{
+	{"AUS"}, {"START"}, {"ZÜNDUNG"}, {"REGELUNG"}, {"NACHLAUF"}, {"STÖRUNG"},
+}
 
-// Lines turns channel values into Loxone lines: every channel as Key=Value, followed by
-// BetriebCode, ProgrammCode and ProgrammHK<n>Code for those channels and a correctly
-// spelled ProgrammHK<n> alias for the boiler's "ProgammHK<n>". Generated keys never
-// repeat an existing one; a correctly spelled HK channel wins for its code.
-func Lines(vals []boiler.Value) []Line {
-	present := map[string]bool{}
-	for _, v := range vals {
-		present[Key(v.Name)] = true
-	}
-	out := make([]Line, 0, len(vals)+8)
-	add := func(key, val string) {
-		if !present[key] {
-			present[key] = true
-			out = append(out, Line{key, val})
-		}
-	}
+// ProgramCodes maps the main program (channel "Programm") to ProgrammCode, matching
+// the values written via PR001.
+var ProgramCodes = [][]string{
+	{"AUS"}, {"NORMAL"}, {"WARMWASSER"}, {"HEIZEN"}, {"ABSENKEN"}, {"ABSENKEN BIS"},
+	{"WW Nachladen", "WW Nachlauf"}, {"ROSTREINIGUNG"}, {"HANDBETRIEB"},
+}
+
+// CircuitCodes maps a heating-circuit program (channel "ProgrammHK<n>") to
+// ProgrammHK<n>Code, matching the values written via HK<n>01.
+var CircuitCodes = [][]string{
+	{"AUS"}, {"NORMAL"}, {"HEIZEN"}, {"ABSENKEN"}, {"ABSENKEN BIS"},
+}
+
+// maxCircuit is the highest heating circuit index (HK0..HK8).
+const maxCircuit = 8
+
+// Entries renders the channels as Loxone lines: every original channel, then the
+// numeric codes (BetriebCode, ProgrammCode, ProgrammHK<n>Code, StoerungAktiv,
+// StoerungCode) and the correctly spelled alias ProgrammHK<n> for the device's
+// "ProgammHK<n>". Derived keys are only added for channels that exist and never
+// duplicate an existing key. HTTP and UDP share this so both surfaces expose the same
+// keys.
+func Entries(vals []boiler.Value) []Entry { return entries(vals, log.Printf) }
+
+// entries is Entries with logf reporting unknown code values.
+func entries(vals []boiler.Value, logf func(string, ...any)) []Entry {
+	out := make([]Entry, 0, len(vals)+4)
+	raw := map[string]any{}
 	for _, v := range vals {
 		key := Key(v.Name)
 		if key == "" {
 			continue
 		}
-		raw := Value(v.Value)
-		out = append(out, Line{key, raw})
-		switch {
-		case key == "Betrieb":
-			add("BetriebCode", code(key, v.Value, betriebCodes, -1))
-		case key == "Programm":
-			add("ProgrammCode", code(key, v.Value, programCodes, 8))
-		default:
-			n, ok := circuit(key)
-			if !ok {
-				continue
-			}
-			canon := "ProgrammHK" + n
-			if key != canon {
-				if present[canon] {
-					continue // the correctly spelled channel provides alias and code
-				}
-				add(canon, raw)
-			}
-			add(canon+"Code", code(key, v.Value, circuitCodes, 4))
+		out = append(out, Entry{key, Value(v.Value)})
+		if _, ok := raw[key]; !ok {
+			raw[key] = v.Value
 		}
+	}
+	added := map[string]bool{}
+	add := func(k, v string) {
+		if _, ok := raw[k]; !ok && !added[k] {
+			out = append(out, Entry{k, v})
+			added[k] = true
+		}
+	}
+
+	for n := 0; n <= maxCircuit; n++ {
+		if v, ok := raw[fmt.Sprintf("ProgammHK%d", n)]; ok {
+			add(fmt.Sprintf("ProgrammHK%d", n), Value(v))
+		}
+	}
+	if v, ok := raw["Betrieb"]; ok {
+		add("BetriebCode", code("Betrieb", v, BetriebCodes, false, logf))
+	}
+	if v, ok := raw["Programm"]; ok {
+		add("ProgrammCode", code("Programm", v, ProgramCodes, true, logf))
+	}
+	for n := 0; n <= maxCircuit; n++ {
+		// The correctly spelled channel wins over the device's "ProgammHK<n>".
+		key := fmt.Sprintf("ProgrammHK%dCode", n)
+		for _, ch := range []string{fmt.Sprintf("ProgrammHK%d", n), fmt.Sprintf("ProgammHK%d", n)} {
+			if v, ok := raw[ch]; ok {
+				add(key, code(ch, v, CircuitCodes, true, logf))
+				break
+			}
+		}
+	}
+	if aktiv, faultCode := stoerung(raw); aktiv != "" {
+		add("StoerungAktiv", aktiv)
+		add("StoerungCode", faultCode)
 	}
 	return out
 }
 
-// circuit reports the circuit digit for "ProgammHK<n>"/"ProgrammHK<n>" with n in 0..8.
-func circuit(key string) (string, bool) {
-	for _, p := range []string{"ProgammHK", "ProgrammHK"} {
-		if len(key) == len(p)+1 && strings.HasPrefix(key, p) && key[len(p)] >= '0' && key[len(p)] <= '8' {
-			return key[len(p):], true
+// faultNumber finds the first number in a fault text ("F 123 ..." -> 123).
+var faultNumber = regexp.MustCompile(`\d+`)
+
+// stoerung derives StoerungAktiv and StoerungCode from Stoerung0/Stoerung1: "0"/"0"
+// without a fault, "1"/<n> with the first number in the first fault text that has one
+// (Stoerung0 first), "1"/"-1" for a fault without a recognisable code. Empty texts and
+// a numeric 0 count as no fault. Both are "" if neither channel exists.
+func stoerung(raw map[string]any) (aktiv, faultCode string) {
+	present, active, found := false, false, false
+	for _, ch := range []string{"Stoerung0", "Stoerung1"} {
+		v, ok := raw[ch]
+		if !ok {
+			continue
+		}
+		present = true
+		s := strings.TrimSpace(Value(v))
+		if s == "" || s == "0" {
+			continue
+		}
+		active = true
+		if found {
+			continue
+		}
+		faultCode = "-1"
+		if n, err := strconv.Atoi(faultNumber.FindString(s)); err == nil {
+			faultCode, found = strconv.Itoa(n), true
 		}
 	}
-	return "", false
+	switch {
+	case !present:
+		return "", ""
+	case active:
+		return "1", faultCode
+	}
+	return "0", "0"
 }
 
-// code maps a channel value to its numeric code: a known label (case and outer spaces
-// ignored) or, if hi >= 0, an integer 0..hi given as number or decimal text. Anything
-// else yields -1 and is logged so new device labels show up.
-func code(key string, v any, names map[string]int, hi int) string {
-	n := -1
+// code returns the table index for a channel value as text, or "-1" (and a logf line)
+// if the value is unknown. Labels compare case-insensitively, ignoring outer spaces;
+// with numeric set, integral numbers and decimal integer texts in range count too.
+func code(channel string, v any, table [][]string, numeric bool, logf func(string, ...any)) string {
+	if numeric {
+		if n, ok := integer(v); ok && n >= 0 && n < len(table) {
+			return strconv.Itoa(n)
+		}
+	}
+	if s, ok := v.(string); ok {
+		s = strings.TrimSpace(s)
+		for i, labels := range table {
+			for _, l := range labels {
+				if strings.EqualFold(s, l) {
+					return strconv.Itoa(i)
+				}
+			}
+		}
+	}
+	logf("loxone: unknown value for %s: %q -> -1", channel, Value(v))
+	return "-1"
+}
+
+// integer reports v as an int if it is an integral number or a decimal integer text.
+func integer(v any) (int, bool) {
 	switch x := v.(type) {
 	case float64:
-		if hi >= 0 && x >= 0 && x <= float64(hi) && x == float64(int(x)) {
-			n = int(x)
+		if x == math.Trunc(x) && math.Abs(x) < 1e9 {
+			return int(x), true
 		}
+	case int:
+		return x, true
 	case string:
-		s := strings.ToUpper(strings.TrimSpace(x))
-		if c, ok := names[s]; ok {
-			n = c
-		} else if i, err := strconv.Atoi(s); err == nil && hi >= 0 && i >= 0 && i <= hi && s[0] != '+' {
-			n = i
+		s := strings.TrimSpace(x)
+		if s == "" || strings.Trim(s, "0123456789") != "" {
+			return 0, false
 		}
+		n, err := strconv.Atoi(s)
+		return n, err == nil
 	}
-	if n < 0 {
-		log.Printf("loxone: unbekannter Wert für %s: %q -> -1", key, Value(v))
-		return "-1"
-	}
-	return Value(float64(n))
+	return 0, false
 }
