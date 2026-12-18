@@ -32,6 +32,9 @@ type Device struct {
 type Loxone struct {
 	// UDP is the Miniserver target as host:port (e.g. 192.168.0.10:7000); empty = off.
 	UDP string `yaml:"udp" json:"udp"`
+	// MaxAgeSeconds is how old the last successful poll may be before Loxone sees
+	// online=0; 0 = 3× pollSeconds. Never below pollSeconds + device timeout.
+	MaxAgeSeconds int `yaml:"maxAgeSeconds" json:"maxAgeSeconds"`
 }
 
 // Overview configures the dashboard (start page).
@@ -109,6 +112,20 @@ func (c *Config) applyDefaults() {
 
 // PollInterval is PollSeconds as a duration.
 func (c Config) PollInterval() time.Duration { return time.Duration(c.PollSeconds) * time.Second }
+
+// LoxoneMaxAge is the data age after which Loxone reports online=0
+// (loxone.maxAgeSeconds, default 3× the poll interval). It is at least one poll
+// interval plus the boiler timeout, so a healthy poller never flaps to online=0.
+func (c Config) LoxoneMaxAge() time.Duration {
+	d := 3 * c.PollInterval()
+	if c.Loxone.MaxAgeSeconds > 0 {
+		d = time.Duration(c.Loxone.MaxAgeSeconds) * time.Second
+	}
+	if min := c.PollInterval() + c.Timeout(); d < min {
+		d = min
+	}
+	return d
+}
 
 // Timeout is the per-request boiler timeout as a duration.
 func (c Config) Timeout() time.Duration { return time.Duration(c.Device.TimeoutSeconds) * time.Second }
@@ -211,3 +228,6 @@ func (s *Store) SetReadOnly(on bool) error {
 
 // OverviewCircuits returns the heating circuits shown on the dashboard.
 func (s *Store) OverviewCircuits() []int { return s.Get().Overview.Circuits }
+
+// LoxoneMaxAge returns the data age after which Loxone reports online=0.
+func (s *Store) LoxoneMaxAge() time.Duration { return s.Get().LoxoneMaxAge() }
