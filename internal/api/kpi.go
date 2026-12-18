@@ -1,6 +1,10 @@
 package api
 
-import "math"
+import (
+	"math"
+
+	"guntacontrol/internal/store"
+)
 
 // Auswertung key figures as flat values for the plain-text surfaces (Loxone, metrics).
 // The full payload stays available as JSON at /api/insights; this exposes the numbers
@@ -27,10 +31,15 @@ func (s *Server) insightKPIs() []kpi {
 		return nil
 	}
 	in := s.history.Insights(kpiDays)
-	n := len(in.Days)
-	if n < 2 {
+	if len(in.Days) < 2 {
 		return nil
 	}
+	return insightKPIsOf(in)
+}
+
+// insightKPIsOf builds the key figures from at least two days of insights.
+func insightKPIsOf(in store.Insights) []kpi {
+	n := len(in.Days)
 	today, yday := in.Days[n-1], in.Days[n-2]
 	f := func(p *float64) float64 {
 		if p == nil {
@@ -77,4 +86,17 @@ func (s *Server) counterKPIs() []kpi {
 		{"StartsGesamt", "burner_starts_total", "Brennerstarts gesamt", "", float64(t.Starts)},
 		{"LaufzeitGesamt", "runtime_total_hours", "Laufzeit gesamt", "h", math.Round(t.RuntimeHours*100) / 100},
 	}
+}
+
+// kpiKeys lists the Loxone keys of all key figures without computing them (Insights is
+// costly), or nil when the history is disabled.
+func (s *Server) kpiKeys() []string {
+	if s.history == nil {
+		return nil
+	}
+	var keys []string
+	for _, k := range append(insightKPIsOf(store.Insights{Days: make([]store.DayInsight, 2)}), s.counterKPIs()...) {
+		keys = append(keys, k.Key)
+	}
+	return keys
 }

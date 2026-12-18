@@ -45,7 +45,10 @@ const maxCircuit = 8
 // "ProgammHK<n>". Derived keys are only added for channels that exist and never
 // duplicate an existing key. HTTP and UDP share this so both surfaces expose the same
 // keys.
-func Entries(vals []boiler.Value) []Entry {
+func Entries(vals []boiler.Value) []Entry { return entries(vals, log.Printf) }
+
+// entries is Entries with logf reporting unknown code values.
+func entries(vals []boiler.Value, logf func(string, ...any)) []Entry {
 	out := make([]Entry, 0, len(vals)+4)
 	raw := map[string]any{}
 	for _, v := range vals {
@@ -72,17 +75,17 @@ func Entries(vals []boiler.Value) []Entry {
 		}
 	}
 	if v, ok := raw["Betrieb"]; ok {
-		add("BetriebCode", code("Betrieb", v, BetriebCodes, false))
+		add("BetriebCode", code("Betrieb", v, BetriebCodes, false, logf))
 	}
 	if v, ok := raw["Programm"]; ok {
-		add("ProgrammCode", code("Programm", v, ProgramCodes, true))
+		add("ProgrammCode", code("Programm", v, ProgramCodes, true, logf))
 	}
 	for n := 0; n <= maxCircuit; n++ {
 		// The correctly spelled channel wins over the device's "ProgammHK<n>".
 		key := fmt.Sprintf("ProgrammHK%dCode", n)
 		for _, ch := range []string{fmt.Sprintf("ProgrammHK%d", n), fmt.Sprintf("ProgammHK%d", n)} {
 			if v, ok := raw[ch]; ok {
-				add(key, code(ch, v, CircuitCodes, true))
+				add(key, code(ch, v, CircuitCodes, true, logf))
 				break
 			}
 		}
@@ -131,10 +134,10 @@ func stoerung(raw map[string]any) (aktiv, faultCode string) {
 	return "0", "0"
 }
 
-// code returns the table index for a channel value as text, or "-1" (and a log line)
+// code returns the table index for a channel value as text, or "-1" (and a logf line)
 // if the value is unknown. Labels compare case-insensitively, ignoring outer spaces;
 // with numeric set, integral numbers and decimal integer texts in range count too.
-func code(channel string, v any, table [][]string, numeric bool) string {
+func code(channel string, v any, table [][]string, numeric bool, logf func(string, ...any)) string {
 	if numeric {
 		if n, ok := integer(v); ok && n >= 0 && n < len(table) {
 			return strconv.Itoa(n)
@@ -150,7 +153,7 @@ func code(channel string, v any, table [][]string, numeric bool) string {
 			}
 		}
 	}
-	log.Printf("loxone: unknown value for %s: %q -> -1", channel, Value(v))
+	logf("loxone: unknown value for %s: %q -> -1", channel, Value(v))
 	return "-1"
 }
 

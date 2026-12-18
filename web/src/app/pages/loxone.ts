@@ -1,7 +1,8 @@
 import { Component, computed, inject } from '@angular/core';
 import { BoilerService } from '../core/api';
 
-/** Mirrors the server's loxoneKey(): fold umlauts, drop non-alphanumerics. */
+/** Mirrors the server's loxone.Key() (raw key): fold umlauts, drop non-alphanumerics.
+ *  Display fallback for servers without loxoneKeys. */
 function loxKey(name: string): string {
   const folded = name
     .replace(/ä/g, 'ae')
@@ -55,7 +56,8 @@ function withDerivedKeys(rows: KeyRow[]): KeyRow[] {
       out.push(row);
     }
   };
-  const original = new Map(byKey);
+  // Source channels by raw key, like the server (row keys may be renamed).
+  const original = new Map(rows.map((r) => [loxKey(r.name), r] as const));
   const present = (...keys: string[]) =>
     keys.map((k) => original.get(k)).filter((r): r is KeyRow => !!r);
   for (let n = 0; n <= 8; n++) {
@@ -149,12 +151,13 @@ export class LoxonePage {
    *  derived aliases and numeric codes. Keys are unique, so they serve as row ids. */
   protected readonly channels = computed(() => {
     const hidden = new Set(this.boiler.loxoneHidden());
+    const keys = this.boiler.loxoneKeys();
     const seen = new Set<string>();
     const rows = this.boiler
       .values()
       .map(
         (v): KeyRow => ({
-          key: loxKey(v.name),
+          key: keys[v.name] ?? loxKey(v.name),
           name: v.name,
           unit: v.unit,
           hidden: hidden.has(v.name),

@@ -32,6 +32,8 @@ export interface Snapshot {
   dhw?: Record<string, DHW>;
   // Channel names left out of /loxone/status and the UDP push (loxone.hide / hideUnconnected).
   loxoneHidden?: string[];
+  // Final Loxone key per channel name (e.g. "PWarmwasser 0" -> "PumpeWW0").
+  loxoneKeys?: Record<string, string>;
 }
 
 // Room setpoints of a heating circuit, °C. HEIZEN uses day, ABSENKEN night.
