@@ -57,6 +57,8 @@ type SettingsStore interface {
 	SetReadOnly(on bool) error
 	// OverviewCircuits lists the heating circuits (0-based) shown on the dashboard.
 	OverviewCircuits() []int
+	// LoxoneMaxAge is the data age after which Loxone reports online=0.
+	LoxoneMaxAge() time.Duration
 }
 
 // Server wires the poller, the SQLite-backed history/audit stores and the embedded UI
