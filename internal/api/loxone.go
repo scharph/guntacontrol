@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -44,7 +45,7 @@ func (s *Server) handleLoxoneStatus(w http.ResponseWriter, r *http.Request) {
 	for _, e := range loxone.Entries(snap.Values) {
 		fmt.Fprintf(w, "%s=%s\n", e.Key, e.Value)
 	}
-	for _, k := range s.insightKPIs() {
+	for _, k := range append(s.insightKPIs(), s.counterKPIs()...) {
 		fmt.Fprintf(w, "%s=%s\n", k.Key, loxone.Value(k.Value))
 	}
 }
@@ -71,7 +72,7 @@ func (s *Server) handleLoxoneGet(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	for _, k := range s.insightKPIs() {
+	for _, k := range append(s.insightKPIs(), s.counterKPIs()...) {
 		if strings.ToLower(k.Key) == want {
 			fmt.Fprint(w, loxone.Value(k.Value))
 			return
@@ -133,7 +134,14 @@ type vhiCmd struct {
 	DestValHigh   float64  `xml:"DestValHigh,attr"`
 	DefVal        float64  `xml:"DefVal,attr"`
 	MinVal        float64  `xml:"MinVal,attr"`
-	MaxVal        float64  `xml:"MaxVal,attr"`
+	MaxVal        plainNum `xml:"MaxVal,attr"`
+}
+
+// plainNum is written without exponent: encoding/xml would turn 1e9 into "1e+09".
+type plainNum float64
+
+func (n plainNum) MarshalXMLAttr(name xml.Name) (xml.Attr, error) {
+	return xml.Attr{Name: name, Value: strconv.FormatFloat(float64(n), 'f', -1, 64)}, nil
 }
 
 type vhiTemplate struct {
@@ -229,6 +237,12 @@ func (s *Server) handleLoxoneTemplate(w http.ResponseWriter, r *http.Request) {
 				SourceValHigh: 100, DestValHigh: 100, MinVal: -100000, MaxVal: 100000,
 			})
 		}
+		for _, k := range s.counterKPIs() {
+			vhi.Cmds = append(vhi.Cmds, vhiCmd{
+				Title: k.Title, Comment: "Zähler", Check: k.Key + "=", Signed: true, Analog: true,
+				SourceValHigh: 100, DestValHigh: 100, MinVal: 0, MaxVal: 1e9,
+			})
+		}
 		payload, fileName = vhi, "guntacontrol-eingang.xml"
 	}
 
@@ -271,6 +285,16 @@ func (s *Server) handleLoxoneHelp(w http.ResponseWriter, r *http.Request) {
 	if kpis := s.insightKPIs(); len(kpis) > 0 {
 		fmt.Fprintf(w, "\nAuswertung keys (pellets estimated; full JSON at /api/insights):\n")
 		for _, k := range kpis {
+			unit := ""
+			if k.Unit != "" {
+				unit = " [" + k.Unit + "]"
+			}
+			fmt.Fprintf(w, "  %s=%s%s   (%s)\n", k.Key, loxone.Value(k.Value), unit, k.Title)
+		}
+	}
+	if counters := s.counterKPIs(); len(counters) > 0 {
+		fmt.Fprintf(w, "\nCounter keys (running totals incl. counters.* start values; pellets estimated):\n")
+		for _, k := range counters {
 			unit := ""
 			if k.Unit != "" {
 				unit = " [" + k.Unit + "]"

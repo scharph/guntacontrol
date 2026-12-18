@@ -55,6 +55,21 @@ type History struct {
 	idx       map[string]int // channel -> position in sample.V
 	samples   []sample
 	pellets   PelletModel
+	counted   counters // running counters as stored in table "counters"
+	offset    Totals   // start values from the configuration, added on output only
+}
+
+// Totals are the running counters (stored value + configured offset).
+type Totals struct {
+	HeatKWh      float64
+	PelletsKg    float64
+	Starts       int
+	RuntimeHours float64
+}
+
+// counters is the persisted, unrounded counter state (one row each in "counters").
+type counters struct {
+	heatKWh, pelletsKg, starts, runtimeS float64
 }
 
 // PelletModel converts the recorded modulation into heat and pellets: heat output =
@@ -65,7 +80,9 @@ type PelletModel struct {
 	KWhPerKg   float64
 }
 
-func NewHistory(db *sql.DB, interval, retention time.Duration, pellets PelletModel) *History {
+// NewHistory loads the retention window and the running counters from db (nil = in
+// memory only); offset is added to the counters by Totals.
+func NewHistory(db *sql.DB, interval, retention time.Duration, pellets PelletModel, offset Totals) *History {
 	idx := make(map[string]int, len(HistoryChannels))
 	for i, c := range HistoryChannels {
 		idx[c] = i
@@ -76,6 +93,7 @@ func NewHistory(db *sql.DB, interval, retention time.Duration, pellets PelletMod
 		db:        db,
 		idx:       idx,
 		pellets:   pellets,
+		offset:    offset,
 	}
 	h.load()
 	return h
@@ -104,9 +122,12 @@ func (h *History) Add(ts time.Time, vals []boiler.Value) {
 			}
 		}
 	}
-	h.persist(ts, row)
-
 	h.mu.Lock()
+	c := h.count(ts, row)
+	h.counted.heatKWh += c.heatKWh
+	h.counted.pelletsKg += c.pelletsKg
+	h.counted.starts += c.starts
+	h.counted.runtimeS += c.runtimeS
 	h.samples = append(h.samples, sample{T: ts, V: row})
 	cutoff := ts.Add(-h.retention)
 	if len(h.samples) > 0 && h.samples[0].T.Before(cutoff) {
@@ -117,10 +138,54 @@ func (h *History) Add(ts time.Time, vals []boiler.Value) {
 		h.samples = append(h.samples[:0], h.samples[keep:]...)
 	}
 	h.mu.Unlock()
+	h.persist(ts, row, c)
 }
 
-// persist writes the non-NaN channels of one sample to SQLite in a single transaction.
-func (h *History) persist(ts time.Time, row []float64) {
+// count returns what the previous sample adds to the running counters for the time
+// until ts, capped at stale() like dayInsight; a start counts when the burner was off
+// before and runs now. Callers hold h.mu.
+func (h *History) count(ts time.Time, row []float64) (c counters) {
+	if len(h.samples) == 0 {
+		return c
+	}
+	prev := h.samples[len(h.samples)-1]
+	pos := h.idx[runningChannel]
+	running := func(v []float64) bool { return !math.IsNaN(v[pos]) && v[pos] > 0 }
+	if !running(prev.V) {
+		if running(row) {
+			c.starts = 1
+		}
+		return c
+	}
+	d := min(ts.Sub(prev.T), h.stale())
+	if d < 0 {
+		d = 0
+	}
+	c.runtimeS = d.Seconds()
+	if pm := h.pellets; pm.NominalKW > 0 && pm.Efficiency > 0 && pm.KWhPerKg > 0 {
+		c.heatKWh = prev.V[pos] / 100 * pm.NominalKW * d.Hours()
+		c.pelletsKg = c.heatKWh / pm.Efficiency / pm.KWhPerKg
+	}
+	return c
+}
+
+// Totals returns the running counters plus the configured offset, unrounded.
+func (h *History) Totals() Totals {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	c, o := h.counted, h.offset
+	return Totals{
+		HeatKWh:      c.heatKWh + o.HeatKWh,
+		PelletsKg:    c.pelletsKg + o.PelletsKg,
+		Starts:       int(c.starts) + o.Starts,
+		RuntimeHours: c.runtimeS/3600 + o.RuntimeHours,
+	}
+}
+
+// persist writes the non-NaN channels of one sample to SQLite and adds the counter
+// increments c, in a single transaction. Adding (not overwriting) keeps the stored
+// totals intact even if loading them failed at start.
+func (h *History) persist(ts time.Time, row []float64, c counters) {
 	if h.db == nil {
 		return
 	}
@@ -148,6 +213,18 @@ func (h *History) persist(ts time.Time, row []float64) {
 		}
 	}
 	stmt.Close()
+	for _, kv := range []struct {
+		name string
+		v    float64
+	}{{"heat_kwh", c.heatKWh}, {"pellets_kg", c.pelletsKg}, {"starts", c.starts}, {"runtime_s", c.runtimeS}} {
+		if _, err := tx.Exec(`INSERT INTO counters(name, value, updated) VALUES(?, ?, ?)
+			ON CONFLICT(name) DO UPDATE SET value = value + excluded.value, updated = excluded.updated`,
+			kv.name, kv.v, ms); err != nil {
+			tx.Rollback()
+			log.Printf("history: counter update failed: %v", err)
+			return
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		log.Printf("history: commit failed: %v", err)
 	}
@@ -539,10 +616,14 @@ func (h *History) hints(days []DayInsight) []Hint {
 
 // ---- persistence (SQLite) ----
 
-// load reads the retention window from SQLite into the in-memory ring.
+// load reads the running counters (missing rows = 0) and the retention window from
+// SQLite into memory.
 func (h *History) load() {
 	if h.db == nil {
 		return
+	}
+	if err := h.loadCounters(); err != nil {
+		log.Printf("history: loading counters failed: %v", err)
 	}
 	cutoff := time.Now().Add(-h.retention).UnixMilli()
 	rows, err := h.db.Query(
@@ -579,6 +660,32 @@ func (h *History) load() {
 	}
 	h.samples = samples
 	log.Printf("history: loaded %d samples from sqlite", len(h.samples))
+}
+
+func (h *History) loadCounters() error {
+	rows, err := h.db.Query(`SELECT name, value FROM counters`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		var v float64
+		if err := rows.Scan(&name, &v); err != nil {
+			return err
+		}
+		switch name {
+		case "heat_kwh":
+			h.counted.heatKWh = v
+		case "pellets_kg":
+			h.counted.pelletsKg = v
+		case "starts":
+			h.counted.starts = v
+		case "runtime_s":
+			h.counted.runtimeS = v
+		}
+	}
+	return rows.Err()
 }
 
 // prune deletes samples older than the retention window from SQLite.

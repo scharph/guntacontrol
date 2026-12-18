@@ -30,6 +30,11 @@ func OpenDB(path string) (*sql.DB, error) {
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_samples_channel_ts ON samples(channel, ts);`,
 		`CREATE INDEX IF NOT EXISTS idx_samples_ts ON samples(ts);`,
+		`CREATE TABLE IF NOT EXISTS counters (
+			name    TEXT PRIMARY KEY,   -- heat_kwh | pellets_kg | starts | runtime_s
+			value   REAL    NOT NULL,
+			updated INTEGER NOT NULL    -- unix millis
+		);`,
 		`CREATE TABLE IF NOT EXISTS audit (
 			id     INTEGER PRIMARY KEY AUTOINCREMENT,
 			ts     INTEGER NOT NULL,   -- unix millis

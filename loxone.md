@@ -172,6 +172,61 @@ StoerungCode=123
 Beispiel: Benachrichtigung „Guntamatic Störung“ mit Befehlserkennung
 `StoerungAktiv=\v` als Auslöser.
 
+### Laufende Zähler (Wärme, Pellets, Starts, Laufzeit)
+
+guntacontrol zählt selbst vier monoton steigende Stände mit. Sie liegen in der
+SQLite-DB (Tabelle `counters`) und überstehen einen Neustart:
+
+```
+WaermeGesamt=12345.6
+PelletsGesamt=2571.3
+StartsGesamt=4012
+LaufzeitGesamt=6012.48
+```
+
+| Schlüssel | Einheit | Bedeutung |
+|-----------|---------|-----------|
+| `WaermeGesamt` | kWh | erzeugte Wärme (Leistung % × `pellets.nominalKW`), auf 0,1 gerundet |
+| `PelletsGesamt` | kg | geschätzter Pelletverbrauch (wie auf der Auswertungs-Seite), auf 0,1 gerundet |
+| `StartsGesamt` | – | Brennerstarts (Wechsel von `Leistung` 0 auf > 0) |
+| `LaufzeitGesamt` | h | von guntacontrol gemessene Brennerlaufzeit (`Leistung` > 0), auf 0,01 gerundet – unabhängig vom Kesselkanal `Betriebszeit` |
+
+- Gezählt wird ab dem ersten Start dieser Version, ohne Rückrechnung aus dem
+  vorhandenen Verlauf. Fehlen Daten (Server aus, Kessel nicht erreichbar), wird je
+  Lücke höchstens das Zeitfenster eines Polls (3× `pollSeconds` + 1 min) verbucht,
+  nichts geschätzt.
+- **Startwert:** Der Block `counters:` in der Konfiguration wird zum gezählten Stand
+  addiert (z. B. Stand eines Wärmemengenzählers oder bisher verbrauchte Pellets).
+  Er wird nur beim Start gelesen und nie in die DB geschrieben:
+
+  ```yaml
+  counters:
+    heatKWh: 12000      # Startwert Wärme
+    pelletsKg: 2500     # bisher verbrauchte Pellets
+    starts: 4000        # bisherige Brennerstarts
+    runtimeHours: 6000  # bisherige Laufzeit
+  ```
+
+- Verfügbar in `/loxone/status`, `/loxone/get?name=WaermeGesamt`, in der Vorlage
+  `/loxone/template` (Kommentar „Zähler“, Wertebereich 0 … 1000000000) und in
+  `/metrics` als Prometheus-`counter` (`guntamatic_heat_total_kwh`,
+  `guntamatic_pellets_total_kg`, `guntamatic_burner_starts_total`,
+  `guntamatic_runtime_total_hours`). **Nicht** im UDP-Push.
+- Beispiel Zählerbaustein: Eingangsbefehl mit Befehlserkennung `WaermeGesamt=\v`,
+  im Baustein **Zähler** (bzw. Energiezähler) als Zählerstand `Mr = WaermeGesamt`.
+  Tages-, Monats- und Jahreswerte bildet Loxone daraus selbst.
+- **Zurücksetzen** geht nicht über die API oder das Web-UI. Entweder den Startwert in
+  `counters:` anpassen und neu starten, oder bei gestopptem Server die Zeilen in der
+  DB löschen (fehlende Zeilen zählen als 0):
+
+  ```bash
+  sqlite3 data/guntacontrol.db "DELETE FROM counters;"                       # alle
+  sqlite3 data/guntacontrol.db "DELETE FROM counters WHERE name='heat_kwh';" # nur Wärme
+  ```
+
+  Zeilen: `heat_kwh`, `pellets_kg`, `starts`, `runtime_s` (Laufzeit in Sekunden).
+  Ein Zähler, der in Loxone zurückspringt, kann dort Statistiken verfälschen.
+
 ---
 
 ### Erreichbarkeit: `online` und `age`
@@ -333,6 +388,8 @@ Vollständige Liste live unter `http://<SERVER>/loxone`.
 | `Stoerung0` / `Stoerung1` | Störungstext (leer = keine Störung) |
 | `StoerungAktiv` / `StoerungCode` | Störung aktiv (1/0) / Fehlercode (0 keine, -1 ohne Code, siehe 2) |
 | `Betriebszeit` / `Servicezeit` | Betriebs-/Servicestunden |
+| `WaermeGesamt` / `PelletsGesamt` | laufende Zähler Wärme kWh / Pellets kg (siehe 2) |
+| `StartsGesamt` / `LaufzeitGesamt` | laufende Zähler Brennerstarts / Laufzeit h (siehe 2) |
 | `online` | 1 = letzter Poll erfolgreich und Daten nicht älter als `loxone.maxAgeSeconds` |
 | `age` | Sekunden seit dem letzten erfolgreichen Poll (-1 = noch keiner) |
 | `readonly` | 1 = Schreibschutz aktiv |

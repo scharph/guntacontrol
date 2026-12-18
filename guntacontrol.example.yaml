@@ -35,6 +35,15 @@ pellets:
   efficiency: 0.9      # assumed seasonal efficiency
   kwhPerKg: 4.8        # calorific value, ENplus A1 ≈ 4.8 kWh/kg
 
+# Start values of the running counters (Loxone WaermeGesamt, PelletsGesamt,
+# StartsGesamt, LaufzeitGesamt). Output = counted by guntacontrol + start value.
+# Read only at start; must not be negative. Omit the block for 0.
+counters:
+  heatKWh: 0           # start value heat, e.g. reading of a heat meter
+  pelletsKg: 0         # pellets used so far
+  starts: 0            # burner starts so far
+  runtimeHours: 0      # burner runtime so far
+
 loxone:
   udp: ""              # push live values to a Loxone Miniserver (host:port), empty = off
   maxAgeSeconds: 0     # data age after which Loxone gets online=0; 0 = 3× pollSeconds

@@ -56,6 +56,15 @@ type Pellets struct {
 	KWhPerKg float64 `yaml:"kwhPerKg" json:"kwhPerKg"`
 }
 
+// Counters are the start values of the running counters (Loxone WaermeGesamt etc.),
+// added to what guntacontrol has counted itself. Read once at start.
+type Counters struct {
+	HeatKWh      float64 `yaml:"heatKWh" json:"heatKWh"`
+	PelletsKg    float64 `yaml:"pelletsKg" json:"pelletsKg"`
+	Starts       int     `yaml:"starts" json:"starts"`
+	RuntimeHours float64 `yaml:"runtimeHours" json:"runtimeHours"`
+}
+
 type Config struct {
 	Listen  string `yaml:"listen" json:"listen"`   // HTTP address of the UI and API
 	DataDir string `yaml:"dataDir" json:"dataDir"` // SQLite history + audit database
@@ -73,6 +82,7 @@ type Config struct {
 	Loxone   Loxone   `yaml:"loxone" json:"loxone"`
 	Overview Overview `yaml:"overview" json:"overview"`
 	Pellets  Pellets  `yaml:"pellets" json:"pellets"`
+	Counters Counters `yaml:"counters" json:"counters"`
 }
 
 func (c *Config) applyDefaults() {
@@ -142,6 +152,14 @@ func (c Config) IsReadOnly() bool { return c.ReadOnly == nil || *c.ReadOnly }
 func (c Config) Validate() error {
 	if c.Device.Host == "" {
 		return errors.New("device.host must be set")
+	}
+	for name, v := range map[string]float64{
+		"heatKWh": c.Counters.HeatKWh, "pelletsKg": c.Counters.PelletsKg,
+		"starts": float64(c.Counters.Starts), "runtimeHours": c.Counters.RuntimeHours,
+	} {
+		if v < 0 {
+			return fmt.Errorf("counters.%s must not be negative (start value of the running counter)", name)
+		}
 	}
 	return nil
 }
