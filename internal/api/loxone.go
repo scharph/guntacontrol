@@ -69,6 +69,21 @@ func (s *Server) loxoneHidden(vals []boiler.Value, keys map[string]string) []str
 	return hidden
 }
 
+// loxoneSuspects lists channels still sent to Loxone that are probably unconnected:
+// placeholders (only visible with hideUnconnected off) and ambiguous flow readings
+// (candidates for loxone.hide), so the UI can point them out.
+func (s *Server) loxoneSuspects(vals []boiler.Value, keys map[string]string) (placeholders, candidates []string) {
+	f := s.loxoneFilter(keys)
+	placeholders = []string{}
+	for _, v := range vals {
+		if loxone.Unconnected(v) && !f.Hidden(v) {
+			placeholders = append(placeholders, v.Name)
+		}
+	}
+	// Only channels still sent count: hiding one of a pair clears the hint.
+	return placeholders, loxone.Ambiguous(f.Visible(vals))
+}
+
 // LoxoneMeta returns the write protection and the Auswertung and counter key figures
 // as Loxone entries; the UDP push gets them via loxone.UDP.SetMeta.
 func (s *Server) LoxoneMeta() (readOnly bool, kpis []loxone.Entry) {
@@ -267,10 +282,11 @@ func (s *Server) handleLoxoneTemplate(w http.ResponseWriter, r *http.Request) {
 		}
 		vals := s.poller.Snapshot().Values
 		keys := s.loxoneKeys(vals)
+		f := s.loxoneFilter(keys)
 		for _, v := range vals {
 			key := loxone.Key(v.Name)
-			if key == "" {
-				continue
+			if key == "" || f.Hidden(v) {
+				continue // hidden channels are not in /loxone/status
 			}
 			vhi.Cmds = append(vhi.Cmds, vhiCmd{
 				Title: v.Name, Check: keys[key] + "=", Signed: true, Analog: true,

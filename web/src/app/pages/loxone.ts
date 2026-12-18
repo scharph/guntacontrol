@@ -30,6 +30,8 @@ interface KeyRow {
   codes?: string;
   /** Left out of /loxone/status and UDP (derived keys follow their source). */
   hidden?: boolean;
+  /** Probably not connected: reads a placeholder, or an ambiguous flow value. */
+  suspect?: 'placeholder' | 'candidate';
 }
 
 /** Mirrors internal/loxone/codes.go: stable codes, -1 for unknown values. */
@@ -152,6 +154,8 @@ export class LoxonePage {
   protected readonly channels = computed(() => {
     const hidden = new Set(this.boiler.loxoneHidden());
     const keys = this.boiler.loxoneKeys();
+    const placeholders = new Set(this.boiler.loxonePlaceholders());
+    const candidates = new Set(this.boiler.loxoneHideCandidates());
     const seen = new Set<string>();
     const rows = this.boiler
       .values()
@@ -161,6 +165,11 @@ export class LoxonePage {
           name: v.name,
           unit: v.unit,
           hidden: hidden.has(v.name),
+          suspect: placeholders.has(v.name)
+            ? 'placeholder'
+            : candidates.has(v.name)
+              ? 'candidate'
+              : undefined,
         }),
       )
       .filter((c) => {
@@ -173,6 +182,20 @@ export class LoxonePage {
 
   /** Number of channels left out of the Loxone output. */
   protected readonly hiddenCount = computed(() => this.channels().filter((c) => c.hidden).length);
+
+  /** Loxone keys of the channels that look like placeholders, for the hint. */
+  protected readonly placeholderKeys = computed(() =>
+    this.channels()
+      .filter((c) => c.suspect === 'placeholder')
+      .map((c) => c.key),
+  );
+
+  /** Loxone keys of the ambiguous channels, as a ready-to-copy loxone.hide list. */
+  protected readonly candidateKeys = computed(() =>
+    this.channels()
+      .filter((c) => c.suspect === 'candidate')
+      .map((c) => c.key),
+  );
 
   protected copy(text: string): void {
     navigator.clipboard?.writeText(text).catch(() => {});

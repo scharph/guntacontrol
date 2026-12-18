@@ -548,3 +548,57 @@ func TestValuesLoxoneKeys(t *testing.T) {
 		t.Errorf("loxoneKeys = %v", got.LoxoneKeys)
 	}
 }
+
+func suspectChannels() []boiler.Value {
+	return []boiler.Value{
+		{Name: "Kesseltemperatur", Unit: "°C", Value: 70.0},
+		{Name: "Puffer mitte", Unit: "°C", Value: 120.0},
+		{Name: "Vorlauf Ist 0", Unit: "°C", Value: 45.0},
+		{Name: "Vorlauf Ist 3", Unit: "°C", Value: 67.0},
+		{Name: "Vorlauf Ist 4", Unit: "°C", Value: 67.0},
+	}
+}
+
+func TestLoxoneTemplateSkipsHidden(t *testing.T) {
+	s := loxoneServer(t, suspectChannels()...)
+	s.settings = fakeSettings{hide: []string{"VorlaufIst4"}, unconnected: true}
+	var tpl vhiTemplate
+	if err := xml.Unmarshal(get(t, s.handleLoxoneTemplate, "/loxone/template").Body.Bytes(), &tpl); err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]bool{}
+	for _, c := range tpl.Cmds {
+		found[c.Check] = true
+	}
+	for check, want := range map[string]bool{
+		"Kesseltemperatur=": true, "VorlaufIst3=": true, "Puffermitte=": false, "VorlaufIst4=": false,
+	} {
+		if found[check] != want {
+			t.Errorf("template has %s: %v, want %v", check, found[check], want)
+		}
+	}
+}
+
+func TestValuesLoxoneSuspects(t *testing.T) {
+	for _, c := range []struct {
+		settings                 fakeSettings
+		placeholders, candidates string
+	}{
+		{fakeSettings{}, "Puffer mitte", "Vorlauf Ist 3,Vorlauf Ist 4"},
+		{fakeSettings{unconnected: true, hide: []string{"VorlaufIst4"}}, "", ""},
+	} {
+		s := loxoneServer(t, suspectChannels()...)
+		s.sched = fakeDevice{}
+		s.settings = c.settings
+		var got struct {
+			Placeholders []string `json:"loxonePlaceholders"`
+			Candidates   []string `json:"loxoneHideCandidates"`
+		}
+		if err := json.Unmarshal(get(t, s.handleValues, "/api/values").Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Join(got.Placeholders, ",") != c.placeholders || strings.Join(got.Candidates, ",") != c.candidates {
+			t.Errorf("%+v: placeholders = %q, candidates = %q", c.settings, got.Placeholders, got.Candidates)
+		}
+	}
+}

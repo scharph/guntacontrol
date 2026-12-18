@@ -94,6 +94,27 @@
        <code>/loxone/status</code> und im UDP-Push (<code>loxone.hide</code> /
        <code>loxone.hideUnconnected</code> in der Konfiguration).</p>
   }
+  @if (placeholderKeys().length) {
+    <p class="hint" role="note">
+      <strong>Kanäle sehen wie nicht angeschlossene Fühler aus ({{ placeholderKeys().length }})</strong> (Platzhalterwert, z. B. <code>{{ placeholderKeys()[0] }}</code>) und
+      werden trotzdem gesendet, weil <code>loxone.hideUnconnected</code> aus ist. Für
+      solche Kanäle keine Eingänge anlegen – oder in der Konfiguration
+      <code>hideUnconnected: true</code> setzen.
+    </p>
+  }
+  @if (candidateKeys().length) {
+    <p class="hint" role="note">
+      <strong>Mehrdeutige Werte:</strong> {{ candidateKeys().join(', ') }} melden in
+      mehreren Heizkreisen denselben Vorlaufwert – vermutlich nicht angeschlossen.
+      <code>hideUnconnected</code> erkennt das nicht; falls zutreffend, in die
+      Konfiguration übernehmen. Haben die Heizkreise wirklich dieselbe Vorlauftemperatur,
+      den Hinweis ignorieren.
+    </p>
+    <div class="url">
+      <code>hide: [{{ candidateKeys().join(', ') }}]</code>
+      <button class="link small" (click)="copy('hide: [' + candidateKeys().join(', ') + ']')">kopieren</button>
+    </div>
+  }
   <div class="scroll">
     <table>
       <thead><tr><th>Loxone-Schlüssel</th><th>Kanal</th><th>Einheit</th><th>Loxone</th></tr></thead>
@@ -111,6 +132,10 @@
             <td>
               @if (c.hidden) {
                 <span class="badge" title="Nicht in /loxone/status und UDP enthalten">ausgeblendet</span>
+              } @else if (c.suspect === 'placeholder') {
+                <span class="badge warn" title="Platzhalterwert eines nicht angeschlossenen Fühlers">Platzhalter?</span>
+              } @else if (c.suspect === 'candidate') {
+                <span class="badge warn" title="Gleicher Vorlaufwert in mehreren Heizkreisen – Kandidat für loxone.hide">hide?</span>
               }
             </td>
           </tr>

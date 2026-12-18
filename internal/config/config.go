@@ -36,7 +36,7 @@ type Loxone struct {
 	// the UDP push, e.g. [Puffermitte, Warmwasser1].
 	Hide []string `yaml:"hide" json:"hide"`
 	// HideUnconnected also leaves out channels that currently report the boiler's
-	// placeholder for a not-connected sensor (e.g. 120, -20, -100, -9 °C).
+	// placeholder for a not-connected sensor (e.g. 120, -20, -100, -9 °C). Default: true.
 	HideUnconnected bool `yaml:"hideUnconnected" json:"hideUnconnected"`
 	// MaxAgeSeconds is how old the last successful poll may be before Loxone sees
 	// online=0; 0 = 3× pollSeconds. Never below pollSeconds + device timeout.
@@ -186,6 +186,8 @@ type Store struct {
 // device keys when the file leaves them empty, so an existing .env keeps working.
 func Load(path string) (*Store, error) {
 	s := &Store{path: path}
+	// Defaults a bool cannot tell apart from an explicit false: set before reading.
+	s.cfg.Loxone.HideUnconnected = true
 	b, err := os.ReadFile(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):

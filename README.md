@@ -69,7 +69,7 @@ es gibt keine Einzel-Flags mehr. Nur `--config <datei>`, `--data <verzeichnis>` 
 | `overview.circuits` | aktive | welche Heizkreise (HK0–HK8) gezeigt werden; leer = nur aktive (konfigurierte, `HPx02 ≠ Kein`) |
 | `loxone.udp` | – | UDP-Push an einen Loxone Miniserver (`host:port`) |
 | `loxone.hide` | `[]` | Kanäle (Schlüssel oder Name), die in `/loxone/status` und im UDP-Push fehlen |
-| `loxone.hideUnconnected` | `false` | Platzhalterwerte nicht angeschlossener Fühler (z. B. `Puffermitte=120`) ausblenden |
+| `loxone.hideUnconnected` | `true` | Platzhalterwerte nicht angeschlossener Fühler (z. B. `Puffermitte=120`) ausblenden, auch in `/loxone/template` (früher Default `false`; zum Weitersenden `hideUnconnected: false` setzen) |
 | `loxone.legacyKeys` | `false` | umbenannte Schlüssel (z. B. `PWarmwasser0` → `PumpeWW0`) übergangsweise zusätzlich unter dem alten Namen senden (riskant, siehe [`loxone.md`](loxone.md)) |
 | `loxone.maxAgeSeconds` | 3× `pollSeconds` | Datenalter, ab dem Loxone `online=0` erhält (min. `pollSeconds` + `device.timeoutSeconds`) |
 | `counters.heatKWh` | `0` | Startwert des laufenden Wärmezählers `WaermeGesamt` (kWh), z. B. Stand eines Wärmemengenzählers |

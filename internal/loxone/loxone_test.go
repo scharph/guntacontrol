@@ -128,3 +128,19 @@ func TestUDPMeta(t *testing.T) {
 		t.Errorf("fail push = %q, want %q", got, want)
 	}
 }
+
+func TestAmbiguous(t *testing.T) {
+	got := Ambiguous([]boiler.Value{
+		val("Vorlauf Ist 0", "°C", 45.5),
+		val("Vorlauf Ist 3", "°C", 67.0),
+		val("Kesseltemperatur", "°C", 67.0),
+		val("Vorlauf Ist 4", "°C", 67.0),
+		val("Vorlauf Ist 5", "°C", 120.0), // placeholder: Unconnected's job
+		val("Vorlauf Ist 6", "°C", 120.0),
+		val("Vorlauf Ist 7", "", 66.0),
+		val("Vorlauf Ist 8", "°C", 66.0),
+	})
+	if strings.Join(got, ",") != "Vorlauf Ist 3,Vorlauf Ist 4" {
+		t.Errorf("Ambiguous = %q", got)
+	}
+}

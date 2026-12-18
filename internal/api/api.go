@@ -321,6 +321,10 @@ type valuesResponse struct {
 	DHW              map[int]boiler.DHW             `json:"dhw"`
 	LoxoneHidden     []string                       `json:"loxoneHidden"` // channel names left out of the Loxone output
 	LoxoneKeys       map[string]string              `json:"loxoneKeys"`   // channel name -> final Loxone key
+	// Channels still sent to Loxone that read an unconnected-sensor placeholder
+	// (hideUnconnected off) or an ambiguous flow value (candidates for loxone.hide).
+	LoxonePlaceholders   []string `json:"loxonePlaceholders"`
+	LoxoneHideCandidates []string `json:"loxoneHideCandidates"`
 }
 
 func (s *Server) handleValues(w http.ResponseWriter, r *http.Request) {
@@ -332,18 +336,21 @@ func (s *Server) handleValues(w http.ResponseWriter, r *http.Request) {
 	release, dhw, _ := s.sched.BoilerControls(r.Context())
 	snap := s.poller.Snapshot()
 	keys := s.loxoneKeys(snap.Values)
+	placeholders, candidates := s.loxoneSuspects(snap.Values, keys)
 	writeJSON(w, http.StatusOK, valuesResponse{
-		Snapshot:         snap,
-		ReadOnly:         s.settings.ReadOnly(),
-		AllowWrite:       s.settings.AllowWrite(),
-		Circuits:         s.effectiveCircuits(r.Context()),
-		CircuitNames:     names,
-		CircuitPrograms:  programs,
-		CircuitSetpoints: setpoints,
-		BoilerRelease:    release,
-		DHW:              dhw,
-		LoxoneHidden:     s.loxoneHidden(snap.Values, keys),
-		LoxoneKeys:       loxoneChannelKeys(snap.Values, keys),
+		Snapshot:             snap,
+		ReadOnly:             s.settings.ReadOnly(),
+		AllowWrite:           s.settings.AllowWrite(),
+		Circuits:             s.effectiveCircuits(r.Context()),
+		CircuitNames:         names,
+		CircuitPrograms:      programs,
+		CircuitSetpoints:     setpoints,
+		BoilerRelease:        release,
+		DHW:                  dhw,
+		LoxoneHidden:         s.loxoneHidden(snap.Values, keys),
+		LoxoneKeys:           loxoneChannelKeys(snap.Values, keys),
+		LoxonePlaceholders:   placeholders,
+		LoxoneHideCandidates: candidates,
 	})
 }
 
