@@ -87,3 +87,31 @@ func TestCounters(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadLoxoneHideUnconnectedDefault(t *testing.T) {
+	for yaml, want := range map[string]bool{
+		"":                                    true,
+		"loxone:\n  udp: \"\"\n":              true,
+		"loxone:\n  hideUnconnected: false\n": false,
+		"loxone:\n  hideUnconnected: true\n":  true,
+	} {
+		p := filepath.Join(t.TempDir(), "guntacontrol.yaml")
+		if err := os.WriteFile(p, []byte(yaml), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		s, err := Load(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, got := s.LoxoneHide(); got != want {
+			t.Errorf("%q: hideUnconnected = %v, want %v", yaml, got, want)
+		}
+	}
+	s, err := Load(filepath.Join(t.TempDir(), "missing.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, got := s.LoxoneHide(); !got {
+		t.Error("missing file: hideUnconnected = false, want true")
+	}
+}

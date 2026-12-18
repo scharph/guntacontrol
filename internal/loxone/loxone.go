@@ -81,6 +81,28 @@ func Unconnected(v boiler.Value) bool {
 	return false
 }
 
+// Ambiguous lists the flow channels (VorlaufIst…) that read the same °C value as
+// another flow channel, e.g. VorlaufIst3=67 and VorlaufIst4=67: likely an unconnected
+// circuit that Unconnected cannot recognise. They are only candidates for Filter.Hide.
+func Ambiguous(vals []boiler.Value) []string {
+	count := map[float64]int{}
+	var flows []boiler.Value
+	for _, v := range vals {
+		f, ok := v.Value.(float64)
+		if ok && v.Unit == "°C" && strings.HasPrefix(Key(v.Name), "VorlaufIst") && !Unconnected(v) {
+			count[f]++
+			flows = append(flows, v)
+		}
+	}
+	out := []string{}
+	for _, v := range flows {
+		if count[v.Value.(float64)] > 1 {
+			out = append(out, v.Name)
+		}
+	}
+	return out
+}
+
 // Filter selects the channels left out of the Loxone output (/loxone/status, UDP).
 type Filter struct {
 	// Hide lists channels by old or new Loxone key or channel name (case-insensitive).

@@ -71,6 +71,10 @@ export class BoilerService {
   readonly loxoneHidden = computed(() => this.snapshot.value().loxoneHidden ?? []);
   // Final Loxone key per channel name, as sent by /loxone/status and UDP.
   readonly loxoneKeys = computed(() => this.snapshot.value().loxoneKeys ?? {});
+  // Visible channels reading a not-connected placeholder (hideUnconnected is off).
+  readonly loxonePlaceholders = computed(() => this.snapshot.value().loxonePlaceholders ?? []);
+  // Visible channels with an ambiguous flow value: candidates for loxone.hide.
+  readonly loxoneHideCandidates = computed(() => this.snapshot.value().loxoneHideCandidates ?? []);
   // Controls may be used only when online, writes are permitted and protection is off.
   readonly canWrite = computed(() => this.online() && this.allowWrite() && !this.readOnly());
 

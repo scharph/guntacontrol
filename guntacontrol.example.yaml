@@ -52,8 +52,8 @@ loxone:
   # Channels left out of /loxone/status and the UDP push (Loxone key or channel name):
   hide: []             # e.g. [Puffermitte, Warmwasser1, VorlaufIst8]
   # Also leave out sensors that report the boiler's "not connected" placeholder
-  # (Puffer/Warmwasser/Vorlauf 120, -20 or -100 °C; Raumtemp -9 °C).
-  hideUnconnected: false
+  # (Puffer/Warmwasser/Vorlauf 120, -20 or -100 °C; Raumtemp -9 °C). Default: true.
+  hideUnconnected: true
   maxAgeSeconds: 0     # data age after which Loxone gets online=0; 0 = 3× pollSeconds
   # Also send renamed keys under their old name (e.g. PWarmwasser0 next to PumpeWW0)
   # during the migration; risky, Loxone then depends on the line order.

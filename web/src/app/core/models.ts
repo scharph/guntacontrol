@@ -34,6 +34,10 @@ export interface Snapshot {
   loxoneHidden?: string[];
   // Final Loxone key per channel name (e.g. "PWarmwasser 0" -> "PumpeWW0").
   loxoneKeys?: Record<string, string>;
+  // Channels still sent to Loxone that read a not-connected placeholder (hideUnconnected off).
+  loxonePlaceholders?: string[];
+  // Channels still sent to Loxone with an ambiguous flow value (same in several circuits).
+  loxoneHideCandidates?: string[];
 }
 
 // Room setpoints of a heating circuit, °C. HEIZEN uses day, ABSENKEN night.

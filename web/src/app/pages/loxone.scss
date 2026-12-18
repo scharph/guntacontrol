@@ -34,3 +34,9 @@ td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
 tr:last-child td { border-bottom: none; }
 tr.hidden-ch td:not(:last-child) { opacity: 0.55; }
 td .codes { font-size: 12px; }
+.card p.hint {
+  background: var(--warn-soft);
+  color: var(--warn);
+  border-radius: 8px;
+  padding: 8px 10px;
+}

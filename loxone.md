@@ -328,8 +328,10 @@ zu zerreißen.
 
 Nicht angeschlossene Fühler/Heizkreise meldet der Kessel mit Platzhalterwerten
 (z. B. `Puffermitte=120`, `Warmwasser2=-20`, `PufferT5=-100`, `RaumtempHK6=-9`). Damit
-sie nicht als Messwerte in Loxone landen, lassen sie sich aus `/loxone/status` und dem
-UDP-Push herausnehmen:
+sie nicht als Messwerte in Loxone landen, fehlen sie standardmäßig in `/loxone/status`,
+im UDP-Push und in der Vorlage `/loxone/template` (`hideUnconnected` ist standardmäßig
+`true`; ältere Versionen hatten `false`). Weitere Kanäle lassen sich gezielt
+ausblenden:
 
 ```yaml
 loxone:
@@ -338,7 +340,9 @@ loxone:
 ```
 
 Mehrdeutige Werte (z. B. `VorlaufIst…=67`) erkennt `hideUnconnected` nicht – solche Kanäle
-in `hide` eintragen. Die Web-UI (Loxone → Kanal-Schlüssel) markiert ausgeblendete Kanäle.
+in `hide` eintragen. Die Web-UI (Loxone → Kanal-Schlüssel) markiert ausgeblendete Kanäle,
+weist auf Platzhalter hin, wenn `hideUnconnected: false` gesetzt ist, und schlägt
+Vorlauf-Kanäle mit gleichem Wert in mehreren Heizkreisen als Kandidaten für `hide` vor.
 `/loxone/get` liefert weiterhin jeden Kanal.
 
 ---
