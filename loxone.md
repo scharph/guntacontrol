@@ -243,6 +243,48 @@ LaufzeitGesamt=6012.48
 Beispiel: Benachrichtigung „Kessel nicht erreichbar“ mit Befehlserkennung `online=\v`
 und Auslösung bei `0`.
 
+### Eindeutige Schlüssel (Breaking Change: `PWarmwasser<n>` → `PumpeWW<n>`)
+
+Loxone sucht die Befehlserkennung `Schlüssel=\v` als **erstes Vorkommen** im Text –
+ohne Zeilenanfang. Endet ein Schlüssel auf einen anderen, entscheidet die
+Zeilenreihenfolge, welchen Wert Loxone liest: `Warmwasser0=` steckt auch in
+`PWarmwasser0=`; stand die Pumpe vor der Temperatur, las der Eingang `Warmwasser0` den
+Pumpenzustand.
+
+Deshalb sind alle Schlüssel einer Ausgabe (`online`, `age`, `updated`, `readonly`,
+Kanäle, abgeleitete Codes, Auswertung/Zähler) jetzt so gewählt, dass keiner auf einen
+anderen endet:
+
+- **Feste Umbenennung:** `PWarmwasser0` / `PWarmwasser1` / `PWarmwasser2` (WW-Pumpen)
+  heißen jetzt `PumpeWW0` / `PumpeWW1` / `PumpeWW2`.
+- **Allgemeine Regel:** Endet ein Schlüssel trotzdem auf einen anderen, bekommt der
+  **längere** ein `X` angehängt (notfalls mehrere), z. B. `Foo1` und `PFoo1` →
+  `Foo1` und `PFoo1X`. Das gilt auch gegenüber `online`/`age`/…: die Auswertung
+  `Pellets7Tage` endet auf `age` und heißt deshalb `Pellets7TageX`. Der Server
+  protokolliert jede solche Umbenennung einmal.
+- Die Schlüssel hängen nicht von `loxone.hide` ab: ein ausgeblendeter Kanal ändert die
+  Schlüssel der übrigen nicht.
+
+**Migration:** In Loxone Config die Befehlserkennung der betroffenen Eingänge anpassen
+(`PWarmwasser0=` → `PumpeWW0=`, `Pellets7Tage=` → `Pellets7TageX=`) oder die Vorlage
+neu laden. Die aktuellen Schlüssel zeigen `http://<SERVER>/loxone` und die Web-UI.
+`/loxone/get?name=` versteht weiterhin die alten Namen (`PWarmwasser0`, `PFoo1`),
+ebenso die neuen und den Kanalnamen; `loxone.hide` akzeptiert alte und neue Schlüssel.
+
+**Übergangsweise** schickt `loxone.legacyKeys: true` jeden umbenannten Schlüssel
+zusätzlich unter dem alten Namen in `/loxone/status` und im UDP-Push – direkt hinter
+der Zeile, auf deren Schlüssel er endet (`PWarmwasser0=` direkt nach `Warmwasser0=`,
+im selben UDP-Paket). Vorlage, `/loxone` und Web-UI zeigen nur die neuen Schlüssel.
+
+```yaml
+loxone:
+  legacyKeys: true   # nur für die Umstellung, danach entfernen
+```
+
+> **Risiko:** Mit `legacyKeys` endet wieder ein Schlüssel auf einen anderen; richtig
+> gelesen wird nur dank der Reihenfolge. Der Server warnt beim Start. Nach der
+> Umstellung in Loxone wieder ausschalten.
+
 ---
 
 ## 3. Werte lesen – Virtueller UDP Eingang (Push, empfohlen bei vielen Werten)
@@ -397,6 +439,7 @@ Vollständige Liste live unter `http://<SERVER>/loxone`.
 | `Pufferoben` / `Puffermitte` / `Pufferunten` | Pufferspeicher-Temperaturen °C |
 | `Pufferladung` | Pufferladezustand % |
 | `Warmwasser0` / `Warmwasser1` / `Warmwasser2` | WW-Speicher-Temperaturen °C |
+| `PumpeWW0` / `PumpeWW1` / `PumpeWW2` | WW-Pumpen (früher `PWarmwasser0` …, siehe 2) |
 | `VorlaufIst1` / `VorlaufSoll1` | Heizkreis 1 Vorlauf Ist/Soll °C |
 | `VorlaufIst2` / `VorlaufSoll2` | Heizkreis 2 Vorlauf Ist/Soll °C |
 | `RaumtempHK0` / `RaumtempHK1` / `RaumtempHK2` | Raumtemperaturen Heizkreise °C |
@@ -425,5 +468,6 @@ Vollständige Liste live unter `http://<SERVER>/loxone`.
 | `ERR: Schreibschutz aktiv` | Schreibschutz in der Web-App (⚙ → Sicherheit) deaktivieren. |
 | `ERR: ... Parameter konnte nicht gespeichert werden!` | Ungültiger Wert/Synonym – Wertebereich prüfen (Tabellen oben). |
 | Loxone liest keine Werte | Befehlserkennung muss den Schlüssel **inkl. `=`** enthalten (z. B. `Kesseltemperatur=`); Groß-/Kleinschreibung beachten. |
+| Eingang liest den Wert eines anderen Kanals | Ältere Schlüssel endeten auf andere (`PWarmwasser0=` enthält `Warmwasser0=`). Neue Schlüssel aus `/loxone` übernehmen, siehe 2 „Eindeutige Schlüssel“. |
 | UDP kommt nicht an | Port in `loxone.udp` und im Virtuellen UDP Eingang müssen gleich sein; Firewall prüfen. |
 | Umlaute im Schlüssel | Schlüssel sind ASCII-gefaltet: `Außentemperatur` → `Aussentemperatur`, „Puffer oben" → `Pufferoben`. Immer die Schreibweise aus `/loxone` verwenden. |

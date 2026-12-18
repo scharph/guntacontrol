@@ -29,16 +29,37 @@ func (s *Server) registerLoxone(mux *http.ServeMux) {
 	mux.HandleFunc("/loxone/template", s.handleLoxoneTemplate)
 }
 
-// loxoneFilter is the configured set of channels left out of the Loxone output.
-func (s *Server) loxoneFilter() loxone.Filter {
+// loxoneFilter is the configured set of channels left out of the Loxone output; keys
+// are the final keys from loxoneKeys.
+func (s *Server) loxoneFilter(keys map[string]string) loxone.Filter {
 	hide, unconnected := s.settings.LoxoneHide()
-	return loxone.Filter{Hide: hide, HideUnconnected: unconnected}
+	return loxone.Filter{Hide: hide, HideUnconnected: unconnected, Keys: keys}
+}
+
+// loxoneKPIs are the Auswertung and counter key figures in the Loxone output.
+func (s *Server) loxoneKPIs() []kpi { return append(s.insightKPIs(), s.counterKPIs()...) }
+
+// loxoneKeys maps the raw keys of all channels, meta keys and KPIs to the final keys
+// Loxone sees (loxone.Keys).
+func (s *Server) loxoneKeys(vals []boiler.Value) map[string]string {
+	return loxone.Keys(vals, s.kpiKeys()...)
+}
+
+// loxoneChannelKeys maps channel names to their final Loxone keys for the UI.
+func loxoneChannelKeys(vals []boiler.Value, keys map[string]string) map[string]string {
+	out := map[string]string{}
+	for _, v := range vals {
+		if k := loxone.Key(v.Name); k != "" {
+			out[v.Name] = keys[k]
+		}
+	}
+	return out
 }
 
 // loxoneHidden lists the names of the given channels hidden from Loxone, so the UI
 // can mark them in its key table.
-func (s *Server) loxoneHidden(vals []boiler.Value) []string {
-	f := s.loxoneFilter()
+func (s *Server) loxoneHidden(vals []boiler.Value, keys map[string]string) []string {
+	f := s.loxoneFilter(keys)
 	hidden := []string{}
 	for _, v := range vals {
 		if loxone.Key(v.Name) != "" && f.Hidden(v) {
@@ -51,13 +72,14 @@ func (s *Server) loxoneHidden(vals []boiler.Value) []string {
 // LoxoneMeta returns the write protection and the Auswertung and counter key figures
 // as Loxone entries; the UDP push gets them via loxone.UDP.SetMeta.
 func (s *Server) LoxoneMeta() (readOnly bool, kpis []loxone.Entry) {
-	for _, k := range append(s.insightKPIs(), s.counterKPIs()...) {
+	for _, k := range s.loxoneKPIs() {
 		kpis = append(kpis, loxone.Entry{Key: k.Key, Value: loxone.Value(k.Value)})
 	}
 	return s.settings.ReadOnly(), kpis
 }
 
-// loxoneStatus returns the status lines for snap with the channels f leaves visible.
+// loxoneStatus returns the status lines (raw keys) for snap with the channels f leaves
+// visible.
 func (s *Server) loxoneStatus(snap boiler.Snapshot, f loxone.Filter) []loxone.Entry {
 	st := loxone.Status{Updated: snap.Updated, Values: f.Visible(snap.Values)}
 	st.Online, st.Age = loxone.Health(s.poller.LastSuccess(), snap.Err == "", s.settings.LoxoneMaxAge(), time.Now())
@@ -66,9 +88,11 @@ func (s *Server) loxoneStatus(snap boiler.Snapshot, f loxone.Filter) []loxone.En
 }
 
 func (s *Server) handleLoxoneStatus(w http.ResponseWriter, r *http.Request) {
+	snap := s.poller.Snapshot()
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	for _, e := range s.loxoneStatus(s.poller.Snapshot(), s.loxoneFilter()) {
-		fmt.Fprintf(w, "%s=%s\n", e.Key, e.Value)
+	keys := s.loxoneKeys(snap.Values)
+	for _, l := range loxone.Lines(s.loxoneStatus(snap, s.loxoneFilter(keys)), keys, s.settings.LoxoneLegacyKeys()) {
+		fmt.Fprintln(w, l)
 	}
 }
 
@@ -80,6 +104,11 @@ func (s *Server) handleLoxoneGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	snap := s.poller.Snapshot()
+	keys := s.loxoneKeys(snap.Values)
+	// Old and new keys both resolve, whatever loxone.legacyKeys says.
+	match := func(raw string) bool {
+		return strings.EqualFold(raw, name) || strings.EqualFold(keys[raw], name)
+	}
 	for _, v := range snap.Values {
 		if strings.EqualFold(v.Name, name) {
 			fmt.Fprint(w, loxone.Value(v.Value))
@@ -88,7 +117,7 @@ func (s *Server) handleLoxoneGet(w http.ResponseWriter, r *http.Request) {
 	}
 	// Any status key (meta, channels incl. hidden ones, derived codes, KPIs).
 	for _, e := range s.loxoneStatus(snap, loxone.Filter{}) {
-		if strings.EqualFold(e.Key, name) {
+		if match(e.Key) {
 			fmt.Fprint(w, e.Value)
 			return
 		}
@@ -236,25 +265,27 @@ func (s *Server) handleLoxoneTemplate(w http.ResponseWriter, r *http.Request) {
 			Address:     base + "/loxone/status",
 			PollingTime: 30,
 		}
-		for _, v := range s.poller.Snapshot().Values {
+		vals := s.poller.Snapshot().Values
+		keys := s.loxoneKeys(vals)
+		for _, v := range vals {
 			key := loxone.Key(v.Name)
 			if key == "" {
 				continue
 			}
 			vhi.Cmds = append(vhi.Cmds, vhiCmd{
-				Title: v.Name, Check: key + "=", Signed: true, Analog: true,
+				Title: v.Name, Check: keys[key] + "=", Signed: true, Analog: true,
 				SourceValHigh: 100, DestValHigh: 100, MinVal: -100000, MaxVal: 100000,
 			})
 		}
 		for _, k := range s.insightKPIs() {
 			vhi.Cmds = append(vhi.Cmds, vhiCmd{
-				Title: k.Title, Comment: "Auswertung", Check: k.Key + "=", Signed: true, Analog: true,
+				Title: k.Title, Comment: "Auswertung", Check: keys[k.Key] + "=", Signed: true, Analog: true,
 				SourceValHigh: 100, DestValHigh: 100, MinVal: -100000, MaxVal: 100000,
 			})
 		}
 		for _, k := range s.counterKPIs() {
 			vhi.Cmds = append(vhi.Cmds, vhiCmd{
-				Title: k.Title, Comment: "Zähler", Check: k.Key + "=", Signed: true, Analog: true,
+				Title: k.Title, Comment: "Zähler", Check: keys[k.Key] + "=", Signed: true, Analog: true,
 				SourceValHigh: 100, DestValHigh: 100, MinVal: 0, MaxVal: 1e9,
 			})
 		}
@@ -286,7 +317,9 @@ func (s *Server) handleLoxoneHelp(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, "  http://%s/loxone/set?syn=PR001&value=<v>   Programm (0=AUS 1=NORMAL 3=HEIZEN ...)\n", host)
 	fmt.Fprintf(w, "  http://%s/loxone/set?syn=HK001&value=<v>   Heizkreis 0 (0=AUS 1=NORMAL 2=HEIZEN 3=ABSENKEN)\n\n", host)
 	fmt.Fprintf(w, "Live channel keys (copy as Loxone start marker, incl. the '='):\n")
-	for _, v := range s.poller.Snapshot().Values {
+	vals := s.poller.Snapshot().Values
+	keys := s.loxoneKeys(vals)
+	for _, v := range vals {
 		key := loxone.Key(v.Name)
 		if key == "" {
 			continue
@@ -295,7 +328,7 @@ func (s *Server) handleLoxoneHelp(w http.ResponseWriter, r *http.Request) {
 		if v.Unit != "" {
 			unit = " [" + v.Unit + "]"
 		}
-		fmt.Fprintf(w, "  %s=%s%s   (%s)\n", key, loxone.Value(v.Value), unit, v.Name)
+		fmt.Fprintf(w, "  %s=%s%s   (%s)\n", keys[key], loxone.Value(v.Value), unit, v.Name)
 	}
 	if kpis := s.insightKPIs(); len(kpis) > 0 {
 		fmt.Fprintf(w, "\nAuswertung keys (pellets estimated; full JSON at /api/insights):\n")
@@ -304,7 +337,7 @@ func (s *Server) handleLoxoneHelp(w http.ResponseWriter, r *http.Request) {
 			if k.Unit != "" {
 				unit = " [" + k.Unit + "]"
 			}
-			fmt.Fprintf(w, "  %s=%s%s   (%s)\n", k.Key, loxone.Value(k.Value), unit, k.Title)
+			fmt.Fprintf(w, "  %s=%s%s   (%s)\n", keys[k.Key], loxone.Value(k.Value), unit, k.Title)
 		}
 	}
 	if counters := s.counterKPIs(); len(counters) > 0 {
@@ -314,7 +347,7 @@ func (s *Server) handleLoxoneHelp(w http.ResponseWriter, r *http.Request) {
 			if k.Unit != "" {
 				unit = " [" + k.Unit + "]"
 			}
-			fmt.Fprintf(w, "  %s=%s%s   (%s)\n", k.Key, loxone.Value(k.Value), unit, k.Title)
+			fmt.Fprintf(w, "  %s=%s%s   (%s)\n", keys[k.Key], loxone.Value(k.Value), unit, k.Title)
 		}
 	}
 }

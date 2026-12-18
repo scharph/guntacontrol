@@ -3,6 +3,7 @@
 package loxone
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log"
@@ -82,17 +83,24 @@ func Unconnected(v boiler.Value) bool {
 
 // Filter selects the channels left out of the Loxone output (/loxone/status, UDP).
 type Filter struct {
-	// Hide lists channels by Loxone key or channel name (case-insensitive).
+	// Hide lists channels by old or new Loxone key or channel name (case-insensitive).
 	Hide []string
 	// HideUnconnected also drops channels currently reading a placeholder value.
 	HideUnconnected bool
+	// Keys are the final keys of the output (see Keys), so Hide also matches an
+	// X-renamed key; without them only the fixed renames are known.
+	Keys map[string]string
 }
 
 // Hidden reports whether v is left out of the Loxone output.
 func (f Filter) Hidden(v boiler.Value) bool {
 	key := Key(v.Name)
+	final, ok := f.Keys[key]
+	if !ok {
+		final = cmp.Or(renamed[key], key)
+	}
 	for _, h := range f.Hide {
-		if strings.EqualFold(h, key) || strings.EqualFold(h, v.Name) {
+		if strings.EqualFold(h, key) || strings.EqualFold(h, v.Name) || strings.EqualFold(h, final) {
 			return true
 		}
 	}
@@ -158,10 +166,12 @@ type UDP struct {
 	conn   net.Conn
 	filter Filter
 	maxAge time.Duration
+	legacy bool // also send renamed keys under their old key
 
 	mu     sync.Mutex
 	lastOK time.Time
-	failed bool // the latest poll failed
+	failed bool              // the latest poll failed
+	keys   map[string]string // final keys of the last pushed poll
 	meta   func() (readOnly bool, kpis []Entry)
 }
 
@@ -170,13 +180,14 @@ type UDP struct {
 const udpMaxPayload = 1200
 
 // NewUDP dials the Miniserver; maxAge is the data age after which online=0 is sent,
-// f selects the channels left out of the push.
-func NewUDP(addr string, maxAge time.Duration, f Filter) (*UDP, error) {
+// f selects the channels left out of the push, legacy also sends renamed keys under
+// their old key (see Lines).
+func NewUDP(addr string, maxAge time.Duration, f Filter, legacy bool) (*UDP, error) {
 	conn, err := net.Dial("udp", addr)
 	if err != nil {
 		return nil, err
 	}
-	return &UDP{conn: conn, maxAge: maxAge, filter: f}, nil
+	return &UDP{conn: conn, maxAge: maxAge, filter: f, legacy: legacy}, nil
 }
 
 // SetMeta sets the source of the readonly flag and the KPI lines; without it the push
@@ -187,33 +198,54 @@ func (u *UDP) SetMeta(f func() (readOnly bool, kpis []Entry)) {
 	u.mu.Unlock()
 }
 
+// Add pushes one poll; its keys cover meta, channels and the KPIs from SetMeta.
 func (u *UDP) Add(ts time.Time, vals []boiler.Value) {
+	ro, kpis := u.metaNow()
+	f := u.filter
+	f.Keys = Keys(vals, entryKeys(kpis)...)
 	u.mu.Lock()
-	u.lastOK, u.failed = ts, false
+	u.lastOK, u.failed, u.keys = ts, false, f.Keys
 	u.mu.Unlock()
-	u.push(time.Now(), ts, u.filter.Visible(vals))
+	u.push(time.Now(), Status{Updated: ts, ReadOnly: ro, Values: f.Visible(vals), KPIs: kpis})
 }
 
 // Fail implements service.FailureSink: a failed poll is reported as online=0 at once,
 // with the same lines as the HTTP status but without channels.
 func (u *UDP) Fail(ts time.Time) {
+	ro, kpis := u.metaNow()
 	u.mu.Lock()
 	u.failed = true
+	if u.keys == nil { // no poll pushed yet
+		u.keys = Keys(nil, entryKeys(kpis)...)
+	}
 	u.mu.Unlock()
-	u.push(ts, ts, nil)
+	u.push(ts, Status{Updated: ts, ReadOnly: ro, KPIs: kpis})
 }
 
-// push sends the full status for the poll at ts, with health evaluated at now.
-func (u *UDP) push(now, ts time.Time, vals []boiler.Value) {
+// entryKeys returns the keys of entries.
+func entryKeys(entries []Entry) []string {
+	keys := make([]string, 0, len(entries))
+	for _, e := range entries {
+		keys = append(keys, e.Key)
+	}
+	return keys
+}
+
+// metaNow returns the readonly flag and the KPIs from the SetMeta source, if any.
+func (u *UDP) metaNow() (readOnly bool, kpis []Entry) {
 	u.mu.Lock()
 	meta := u.meta
 	u.mu.Unlock()
-	st := Status{Updated: ts, Values: vals}
-	st.Online, st.Age = u.health(now)
-	if meta != nil {
-		st.ReadOnly, st.KPIs = meta()
+	if meta == nil {
+		return false, nil
 	}
-	u.flush(StatusEntries(st))
+	return meta()
+}
+
+// push sends st with online and age evaluated at now.
+func (u *UDP) push(now time.Time, st Status) {
+	st.Online, st.Age = u.health(now)
+	u.send(StatusEntries(st))
 }
 
 // health returns online and age for the last pushed poll.
@@ -222,6 +254,14 @@ func (u *UDP) health(now time.Time) (online int, age int64) {
 	last, ok := u.lastOK, !u.failed
 	u.mu.Unlock()
 	return Health(last, ok, u.maxAge, now)
+}
+
+// send pushes entries under the final keys of the last poll.
+func (u *UDP) send(entries []Entry) {
+	u.mu.Lock()
+	keys := u.keys
+	u.mu.Unlock()
+	u.flush(Lines(entries, keys, u.legacy))
 }
 
 // Watch sends online=0 and the current age every interval while no successful poll
@@ -235,13 +275,15 @@ func (u *UDP) Watch(ctx context.Context, every time.Duration) {
 			return
 		case <-t.C:
 			if online, age := u.health(time.Now()); online == 0 {
-				u.flush([]Entry{{"online", "0"}, {"age", strconv.FormatInt(age, 10)}})
+				u.send([]Entry{{"online", "0"}, {"age", strconv.FormatInt(age, 10)}})
 			}
 		}
 	}
 }
 
-func (u *UDP) flush(entries []Entry) {
+// flush sends lines in datagrams of at most udpMaxPayload bytes; a line may hold
+// several "\n"-joined lines (a legacy alias with its anchor) that stay together.
+func (u *UDP) flush(lines []string) {
 	var b strings.Builder
 	send := func() {
 		if b.Len() == 0 {
@@ -252,8 +294,7 @@ func (u *UDP) flush(entries []Entry) {
 		}
 		b.Reset()
 	}
-	for _, e := range entries {
-		ln := e.Key + "=" + e.Value
+	for _, ln := range lines {
 		if b.Len()+len(ln)+1 > udpMaxPayload {
 			send()
 		}

@@ -43,7 +43,7 @@ func udpPair(t *testing.T, maxAge time.Duration) (*UDP, net.PacketConn) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { pc.Close() })
-	u, err := NewUDP(pc.LocalAddr().String(), maxAge, Filter{})
+	u, err := NewUDP(pc.LocalAddr().String(), maxAge, Filter{}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -41,6 +41,10 @@ type Loxone struct {
 	// MaxAgeSeconds is how old the last successful poll may be before Loxone sees
 	// online=0; 0 = 3× pollSeconds. Never below pollSeconds + device timeout.
 	MaxAgeSeconds int `yaml:"maxAgeSeconds" json:"maxAgeSeconds"`
+	// LegacyKeys also sends renamed keys under their old name (e.g. PWarmwasser0 next to
+	// PumpeWW0) in /loxone/status and the UDP push, for a migration period. Risky: the
+	// old keys end with other keys, so Loxone relies on the line order.
+	LegacyKeys bool `yaml:"legacyKeys" json:"legacyKeys"`
 }
 
 // Overview configures the dashboard (start page).
@@ -256,6 +260,9 @@ func (s *Store) LoxoneHide() ([]string, bool) {
 	l := s.Get().Loxone
 	return l.Hide, l.HideUnconnected
 }
+
+// LoxoneLegacyKeys reports whether renamed Loxone keys are also sent under their old name.
+func (s *Store) LoxoneLegacyKeys() bool { return s.Get().Loxone.LegacyKeys }
 
 // OverviewCircuits returns the heating circuits shown on the dashboard.
 func (s *Store) OverviewCircuits() []int { return s.Get().Overview.Circuits }

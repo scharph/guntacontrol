@@ -25,6 +25,22 @@ func TestLoadLoxoneHide(t *testing.T) {
 	}
 }
 
+func TestLoadLoxoneLegacyKeys(t *testing.T) {
+	for yaml, want := range map[string]bool{"loxone:\n  udp: \"\"\n": false, "loxone:\n  legacyKeys: true\n": true} {
+		p := filepath.Join(t.TempDir(), "guntacontrol.yaml")
+		if err := os.WriteFile(p, []byte(yaml), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		s, err := Load(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := s.LoxoneLegacyKeys(); got != want {
+			t.Errorf("%q: LoxoneLegacyKeys() = %v, want %v", yaml, got, want)
+		}
+	}
+}
+
 func TestLoxoneMaxAge(t *testing.T) {
 	c := Config{PollSeconds: 10, Device: Device{TimeoutSeconds: 8}}
 	if got := c.LoxoneMaxAge(); got != 30*time.Second {
