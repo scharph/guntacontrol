@@ -32,6 +32,12 @@ type Device struct {
 type Loxone struct {
 	// UDP is the Miniserver target as host:port (e.g. 192.168.0.10:7000); empty = off.
 	UDP string `yaml:"udp" json:"udp"`
+	// Hide lists channels (Loxone key or channel name) left out of /loxone/status and
+	// the UDP push, e.g. [Puffermitte, Warmwasser1].
+	Hide []string `yaml:"hide" json:"hide"`
+	// HideUnconnected also leaves out channels that currently report the boiler's
+	// placeholder for a not-connected sensor (e.g. 120, -20, -100, -9 °C).
+	HideUnconnected bool `yaml:"hideUnconnected" json:"hideUnconnected"`
 	// MaxAgeSeconds is how old the last successful poll may be before Loxone sees
 	// online=0; 0 = 3× pollSeconds. Never below pollSeconds + device timeout.
 	MaxAgeSeconds int `yaml:"maxAgeSeconds" json:"maxAgeSeconds"`
@@ -224,6 +230,13 @@ func (s *Store) ReadOnly() bool { return s.Get().IsReadOnly() }
 func (s *Store) SetReadOnly(on bool) error {
 	_, err := s.Update(func(c *Config) { c.ReadOnly = &on })
 	return err
+}
+
+// LoxoneHide returns the channels hidden from Loxone and whether placeholder
+// readings of unconnected sensors are hidden too.
+func (s *Store) LoxoneHide() ([]string, bool) {
+	l := s.Get().Loxone
+	return l.Hide, l.HideUnconnected
 }
 
 // OverviewCircuits returns the heating circuits shown on the dashboard.

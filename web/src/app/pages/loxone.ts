@@ -27,6 +27,8 @@ interface KeyRow {
   name: string;
   unit: string;
   codes?: string;
+  /** Left out of /loxone/status and UDP (derived keys follow their source). */
+  hidden?: boolean;
 }
 
 /** Mirrors internal/loxone/codes.go: stable codes, -1 for unknown values. */
@@ -54,9 +56,17 @@ function withDerivedKeys(rows: KeyRow[]): KeyRow[] {
     }
   };
   const original = new Map(byKey);
+  const present = (...keys: string[]) =>
+    keys.map((k) => original.get(k)).filter((r): r is KeyRow => !!r);
   for (let n = 0; n <= 8; n++) {
     const typo = original.get(`ProgammHK${n}`);
-    if (typo) add({ key: `ProgrammHK${n}`, name: `${typo.name} (Alias)`, unit: typo.unit });
+    if (typo)
+      add({
+        key: `ProgrammHK${n}`,
+        name: `${typo.name} (Alias)`,
+        unit: typo.unit,
+        hidden: typo.hidden,
+      });
   }
   const betrieb = original.get('Betrieb');
   if (betrieb)
@@ -65,6 +75,7 @@ function withDerivedKeys(rows: KeyRow[]): KeyRow[] {
       name: `${betrieb.name} (Code)`,
       unit: '',
       codes: BETRIEB_CODES + UNKNOWN_CODE,
+      hidden: betrieb.hidden,
     });
   const program = original.get('Programm');
   if (program)
@@ -73,20 +84,32 @@ function withDerivedKeys(rows: KeyRow[]): KeyRow[] {
       name: `${program.name} (Code)`,
       unit: '',
       codes: PROGRAM_CODES + UNKNOWN_CODE,
+      hidden: program.hidden,
     });
   for (let n = 0; n <= 8; n++) {
-    const src = original.get(`ProgrammHK${n}`) ?? original.get(`ProgammHK${n}`);
+    // Like the server: the first visible source channel wins.
+    const srcs = present(`ProgrammHK${n}`, `ProgammHK${n}`);
+    const src = srcs.find((r) => !r.hidden) ?? srcs[0];
     if (src)
       add({
         key: `ProgrammHK${n}Code`,
         name: `${src.name} (Code)`,
         unit: '',
         codes: CIRCUIT_CODES + UNKNOWN_CODE,
+        hidden: src.hidden,
       });
   }
-  if (original.has('Stoerung0') || original.has('Stoerung1')) {
-    add({ key: 'StoerungAktiv', name: 'Störung aktiv', unit: '', codes: STOERUNG_AKTIV_CODES });
-    add({ key: 'StoerungCode', name: 'Störung (Code)', unit: '', codes: STOERUNG_CODES });
+  const faults = present('Stoerung0', 'Stoerung1');
+  if (faults.length) {
+    const hidden = faults.every((r) => r.hidden);
+    add({
+      key: 'StoerungAktiv',
+      name: 'Störung aktiv',
+      unit: '',
+      codes: STOERUNG_AKTIV_CODES,
+      hidden,
+    });
+    add({ key: 'StoerungCode', name: 'Störung (Code)', unit: '', codes: STOERUNG_CODES, hidden });
   }
   return out;
 }
@@ -125,10 +148,18 @@ export class LoxonePage {
   /** Live channel keys (as Loxone would see them) from the current snapshot, plus the
    *  derived aliases and numeric codes. Keys are unique, so they serve as row ids. */
   protected readonly channels = computed(() => {
+    const hidden = new Set(this.boiler.loxoneHidden());
     const seen = new Set<string>();
     const rows = this.boiler
       .values()
-      .map((v): KeyRow => ({ key: loxKey(v.name), name: v.name, unit: v.unit }))
+      .map(
+        (v): KeyRow => ({
+          key: loxKey(v.name),
+          name: v.name,
+          unit: v.unit,
+          hidden: hidden.has(v.name),
+        }),
+      )
       .filter((c) => {
         if (!c.key || seen.has(c.key)) return false;
         seen.add(c.key);
@@ -136,6 +167,9 @@ export class LoxonePage {
       });
     return withDerivedKeys(rows);
   });
+
+  /** Number of channels left out of the Loxone output. */
+  protected readonly hiddenCount = computed(() => this.channels().filter((c) => c.hidden).length);
 
   protected copy(text: string): void {
     navigator.clipboard?.writeText(text).catch(() => {});

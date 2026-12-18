@@ -30,6 +30,8 @@ export interface Snapshot {
   boilerRelease?: number;
   // Hot-water tanks (BKx04 setpoint, BKx06 reload flag), keyed by tank index.
   dhw?: Record<string, DHW>;
+  // Channel names left out of /loxone/status and the UDP push (loxone.hide / hideUnconnected).
+  loxoneHidden?: string[];
 }
 
 // Room setpoints of a heating circuit, °C. HEIZEN uses day, ABSENKEN night.
