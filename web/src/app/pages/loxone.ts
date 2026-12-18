@@ -36,11 +36,13 @@ const PROGRAM_CODES =
   '6 WW Nachladen/WW Nachlauf · 7 ROSTREINIGUNG · 8 HANDBETRIEB';
 const CIRCUIT_CODES = '0 AUS · 1 NORMAL · 2 HEIZEN · 3 ABSENKEN · 4 ABSENKEN BIS';
 const UNKNOWN_CODE = ' · -1 unbekannt';
+const STOERUNG_AKTIV_CODES = '0 keine Störung · 1 Störung';
+const STOERUNG_CODES = '0 keine Störung · <n> Fehlercode aus dem Text · -1 Störung ohne Code';
 
 /**
  * Adds the keys the server derives (see loxone.Entries): the ProgrammHK<n> alias of the
- * device's misspelled ProgammHK<n>, and BetriebCode / ProgrammCode / ProgrammHK<n>Code
- * for present channels, never duplicating an existing key.
+ * device's misspelled ProgammHK<n>, BetriebCode / ProgrammCode / ProgrammHK<n>Code and
+ * StoerungAktiv / StoerungCode for present channels, never duplicating an existing key.
  */
 function withDerivedKeys(rows: KeyRow[]): KeyRow[] {
   const out = [...rows];
@@ -81,6 +83,10 @@ function withDerivedKeys(rows: KeyRow[]): KeyRow[] {
         unit: '',
         codes: CIRCUIT_CODES + UNKNOWN_CODE,
       });
+  }
+  if (original.has('Stoerung0') || original.has('Stoerung1')) {
+    add({ key: 'StoerungAktiv', name: 'Störung aktiv', unit: '', codes: STOERUNG_AKTIV_CODES });
+    add({ key: 'StoerungCode', name: 'Störung (Code)', unit: '', codes: STOERUNG_CODES });
   }
   return out;
 }
