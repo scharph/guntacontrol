@@ -116,7 +116,7 @@ func power(pct float64) []boiler.Value {
 
 func TestTotalsMatchDayInsight(t *testing.T) {
 	day := time.Date(2026, 1, 10, 0, 0, 0, 0, time.Local)
-	h := NewHistory(nil, time.Minute, 48*time.Hour, testPellets, Totals{})
+	h := NewHistory(nil, time.Minute, 48*time.Hour, testPellets, Totals{}, false)
 	// Runs of 3 h at 50 % every 6 h, starting with the day.
 	for ts := day; ts.Before(day.Add(24 * time.Hour)); ts = ts.Add(time.Minute) {
 		pct := 0.0
@@ -150,7 +150,7 @@ func TestTotalsMatchDayInsight(t *testing.T) {
 }
 
 func TestTotalsGapCappedAtStale(t *testing.T) {
-	h := NewHistory(nil, time.Minute, 48*time.Hour, testPellets, Totals{})
+	h := NewHistory(nil, time.Minute, 48*time.Hour, testPellets, Totals{}, false)
 	t0 := time.Date(2026, 1, 10, 8, 0, 0, 0, time.Local)
 	h.Add(t0, power(50))
 	h.Add(t0.Add(time.Hour), power(50)) // server was off for an hour
@@ -164,7 +164,7 @@ func TestTotalsGapCappedAtStale(t *testing.T) {
 }
 
 func TestTotalsNeverDecrease(t *testing.T) {
-	h := NewHistory(nil, time.Minute, 48*time.Hour, testPellets, Totals{})
+	h := NewHistory(nil, time.Minute, 48*time.Hour, testPellets, Totals{}, false)
 	t0 := time.Date(2026, 1, 10, 8, 0, 0, 0, time.Local)
 	steps := []struct {
 		at  time.Duration
@@ -190,7 +190,7 @@ func TestTotalsNeverDecrease(t *testing.T) {
 }
 
 func TestTotalsKeepPelletsOnModelChange(t *testing.T) {
-	h := NewHistory(nil, time.Minute, 48*time.Hour, testPellets, Totals{})
+	h := NewHistory(nil, time.Minute, 48*time.Hour, testPellets, Totals{}, false)
 	t0 := time.Date(2026, 1, 10, 8, 0, 0, 0, time.Local)
 	h.Add(t0, power(50))
 	h.Add(t0.Add(time.Minute), power(50)) // 1 min at 10 kW, 0.8, 5 kWh/kg
@@ -213,7 +213,7 @@ func TestTotalsSurviveRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := NewHistory(db, time.Minute, 48*time.Hour, testPellets, offset)
+	h := NewHistory(db, time.Minute, 48*time.Hour, testPellets, offset, false)
 	t0 := time.Now().Add(-2 * time.Hour).Truncate(time.Minute)
 	for i, pct := range []float64{0, 50, 50, 0, 80, 80} {
 		h.Add(t0.Add(time.Duration(i)*time.Minute), power(pct))
@@ -229,7 +229,7 @@ func TestTotalsSurviveRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	h = NewHistory(db, time.Minute, 48*time.Hour, testPellets, offset)
+	h = NewHistory(db, time.Minute, 48*time.Hour, testPellets, offset, false)
 	if got := h.Totals(); got != before {
 		t.Fatalf("totals after restart = %+v, want %+v", got, before)
 	}
@@ -273,7 +273,7 @@ func TestPruneKeepsCounters(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	h := NewHistory(db, time.Minute, time.Hour, testPellets, Totals{})
+	h := NewHistory(db, time.Minute, time.Hour, testPellets, Totals{}, false)
 	t0 := time.Now().Add(-3 * time.Hour)
 	h.Add(t0, power(0))
 	h.Add(t0.Add(time.Minute), power(50))
@@ -284,7 +284,139 @@ func TestPruneKeepsCounters(t *testing.T) {
 	if err := db.QueryRow(`SELECT COUNT(*) FROM samples`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("samples after prune = %d (%v), want 0", n, err)
 	}
-	if got := NewHistory(db, time.Minute, time.Hour, testPellets, Totals{}).Totals(); got != before || got.Starts != 1 {
+	if got := NewHistory(db, time.Minute, time.Hour, testPellets, Totals{}, false).Totals(); got != before || got.Starts != 1 {
 		t.Errorf("totals after prune = %+v, want %+v", got, before)
+	}
+}
+
+// seedSamples records polls in a fresh database without backfill, then empties the
+// counters table as an existing installation would be before its first backfill.
+func seedSamples(t *testing.T, ts []time.Time, pcts []float64) (*History, string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "test.db")
+	db, err := OpenDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	h := NewHistory(db, time.Minute, time.Hour, testPellets, Totals{}, false)
+	for i := range ts {
+		h.Add(ts[i], power(pcts[i]))
+	}
+	if _, err := db.Exec(`DELETE FROM counters`); err != nil {
+		t.Fatal(err)
+	}
+	return h, path
+}
+
+func TestBackfillCountsWholeHistory(t *testing.T) {
+	// Older than the 1 h retention window but still in the DB: backfill counts it.
+	t0 := time.Now().Add(-5 * time.Hour).Truncate(time.Minute)
+	m := func(n int) time.Time { return t0.Add(time.Duration(n) * time.Minute) }
+	// Two starts; the 1 h gap while running is capped at stale() = 4 min.
+	ts := []time.Time{m(0), m(1), m(2), m(62), m(63), m(64), m(65)}
+	pcts := []float64{0, 50, 50, 50, 0, 80, 0}
+	live, path := seedSamples(t, ts, pcts)
+
+	db, err := OpenDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	offset := Totals{HeatKWh: 1000, PelletsKg: 200, Starts: 50, RuntimeHours: 300}
+	h := NewHistory(db, time.Minute, time.Hour, testPellets, offset, true)
+
+	// 6 min at 10 kW + 1 min at 16 kW; pellets = heat / 0.8 / 5.
+	heat := 1 + 16.0/60
+	want := Totals{HeatKWh: 1000 + heat, PelletsKg: 200 + heat/4, Starts: 52, RuntimeHours: 300 + 7.0/60}
+	got := h.Totals()
+	if got.Starts != want.Starts || math.Abs(got.HeatKWh-want.HeatKWh) > 1e-9 ||
+		math.Abs(got.PelletsKg-want.PelletsKg) > 1e-9 || math.Abs(got.RuntimeHours-want.RuntimeHours) > 1e-9 {
+		t.Fatalf("backfilled totals = %+v, want %+v", got, want)
+	}
+	if l := live.Totals(); math.Abs(got.HeatKWh-offset.HeatKWh-l.HeatKWh) > 1e-9 || got.Starts-offset.Starts != l.Starts {
+		t.Errorf("backfill %+v differs from live counting %+v", got, l)
+	}
+	if !h.CountersSince().Equal(t0) {
+		t.Errorf("since = %v, want oldest sample %v", h.CountersSince(), t0)
+	}
+	if s := h.Insights(1).CountersSince; s == nil || *s != t0.UnixMilli() {
+		t.Errorf("insights countersSince = %v, want %d", s, t0.UnixMilli())
+	}
+
+	// Persisted: a restart loads the same totals and since without counting again.
+	again := NewHistory(db, time.Minute, time.Hour, testPellets, offset, true)
+	if again.Totals() != got || !again.CountersSince().Equal(t0) {
+		t.Errorf("after restart totals = %+v since %v, want %+v since %v", again.Totals(), again.CountersSince(), got, t0)
+	}
+}
+
+func TestNoBackfillWithCounterRows(t *testing.T) {
+	t0 := time.Now().Add(-30 * time.Minute).Truncate(time.Minute)
+	path := filepath.Join(t.TempDir(), "test.db")
+	db, err := OpenDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	h := NewHistory(db, time.Minute, time.Hour, testPellets, Totals{}, false)
+	for i, pct := range []float64{0, 50, 0} {
+		h.Add(t0.Add(time.Duration(i)*time.Minute), power(pct))
+	}
+	before, since := h.Totals(), h.CountersSince()
+	if got := NewHistory(db, time.Minute, time.Hour, testPellets, Totals{}, true); got.Totals() != before || !got.CountersSince().Equal(since) {
+		t.Errorf("existing counters: totals %+v since %v, want unchanged %+v since %v", got.Totals(), got.CountersSince(), before, since)
+	}
+
+	// Older installations have counter rows but no "since": unknown, still no backfill.
+	if _, err := db.Exec(`DELETE FROM counters WHERE name = 'since'`); err != nil {
+		t.Fatal(err)
+	}
+	got := NewHistory(db, time.Minute, time.Hour, testPellets, Totals{}, true)
+	if got.Totals() != before || !got.CountersSince().IsZero() || got.Insights(1).CountersSince != nil {
+		t.Errorf("without since row: totals %+v since %v, want %+v and unknown", got.Totals(), got.CountersSince(), before)
+	}
+}
+
+func TestNoBackfillWhenDisabled(t *testing.T) {
+	t0 := time.Now().Add(-30 * time.Minute).Truncate(time.Minute)
+	_, path := seedSamples(t, []time.Time{t0, t0.Add(time.Minute), t0.Add(2 * time.Minute)}, []float64{0, 50, 0})
+	db, err := OpenDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	offset := Totals{Starts: 5}
+	start := time.Now()
+	h := NewHistory(db, time.Minute, time.Hour, testPellets, offset, false)
+	if got := h.Totals(); got != offset {
+		t.Errorf("totals = %+v, want only the offset %+v", got, offset)
+	}
+	since := h.CountersSince()
+	if since.Before(start.Truncate(time.Millisecond)) || since.After(time.Now()) {
+		t.Errorf("since = %v, want now (%v)", since, start)
+	}
+	if got := NewHistory(db, time.Minute, time.Hour, testPellets, offset, false).CountersSince(); !got.Equal(since) {
+		t.Errorf("since after restart = %v, want %v", got, since)
+	}
+}
+
+func TestLiveCountingContinuesAfterBackfill(t *testing.T) {
+	t0 := time.Now().Add(-3 * time.Minute).Truncate(time.Minute)
+	m := func(n int) time.Time { return t0.Add(time.Duration(n) * time.Minute) }
+	_, path := seedSamples(t, []time.Time{m(0), m(1), m(2)}, []float64{0, 50, 50})
+	db, err := OpenDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	h := NewHistory(db, time.Minute, time.Hour, testPellets, Totals{}, true)
+	if got := h.Totals(); got.Starts != 1 || math.Abs(got.RuntimeHours-1.0/60) > 1e-9 {
+		t.Fatalf("backfilled totals = %+v", got)
+	}
+	// The first live sample adds only the minute since the last stored sample.
+	h.Add(m(3), power(0))
+	if got := h.Totals(); got.Starts != 1 || math.Abs(got.RuntimeHours-2.0/60) > 1e-9 {
+		t.Errorf("totals after first live sample = %+v, want 1 start and 2 min", got)
 	}
 }

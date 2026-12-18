@@ -123,6 +123,7 @@ export interface Insights {
   days: DayInsight[];
   summary: InsightSummary;
   hints: Hint[];
+  countersSince?: number; // unix ms: start of the running counters (WaermeGesamt …), if known
 }
 
 // ---- Konfigurations-Check (rule-based check of par.cgi against live values) ----

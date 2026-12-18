@@ -193,13 +193,25 @@ LaufzeitGesamt=6012.48
 | `StartsGesamt` | – | Brennerstarts (Wechsel von `Leistung` 0 auf > 0) |
 | `LaufzeitGesamt` | h | von guntacontrol gemessene Brennerlaufzeit (`Leistung` > 0), auf 0,01 gerundet – unabhängig vom Kesselkanal `Betriebszeit` |
 
-- Gezählt wird ab dem ersten Start dieser Version, ohne Rückrechnung aus dem
-  vorhandenen Verlauf. Fehlen Daten (Server aus, Kessel nicht erreichbar), wird je
-  Lücke höchstens das Zeitfenster eines Polls (3× `pollSeconds` + 1 min) verbucht,
-  nichts geschätzt.
+- Gezählt wird ab dem ersten Start dieser Version. Fehlen Daten (Server aus, Kessel
+  nicht erreichbar), wird je Lücke höchstens das Zeitfenster eines Polls
+  (3× `pollSeconds` + 1 min) verbucht, nichts geschätzt.
+- **Nachrechnen aus dem Verlauf (`counters.backfill: true`):** Ist die Tabelle
+  `counters` beim Start leer, rechnet guntacontrol die Zähler einmalig aus dem
+  vorhandenen Verlauf nach – genau wie beim laufenden Zählen (gleiche Lückenregel) –,
+  bevor gepollt wird. Loxone sieht also schon beim ersten Wert den nachgerechneten
+  Stand. Grundlage sind nur die Messwerte, die noch in der DB liegen
+  (`retentionDays`, Standard 35 Tage). Sind schon Zählerzeilen vorhanden, passiert
+  nichts. Ohne `backfill` beginnen die Zähler bei leerer Tabelle mit dem Start bei 0.
+  Seit wann gezählt wird (ältester berücksichtigter Messwert bzw. erster Start),
+  zeigt die Auswertungs-Seite. Bestehende Installation nachrechnen: Server stoppen,
+  `sqlite3 data/guntacontrol.db "DELETE FROM counters;"`, `backfill: true` setzen,
+  starten.
 - **Startwert:** Der Block `counters:` in der Konfiguration wird zum gezählten Stand
   addiert (z. B. Stand eines Wärmemengenzählers oder bisher verbrauchte Pellets).
-  Er wird nur beim Start gelesen und nie in die DB geschrieben:
+  Er wird nur beim Start gelesen und nie in die DB geschrieben. Auch mit `backfill`
+  wird er addiert – dann also nur den Stand von **vor** dem gespeicherten Verlauf
+  eintragen, sonst zählt dieser Zeitraum doppelt:
 
   ```yaml
   counters:
@@ -226,7 +238,9 @@ LaufzeitGesamt=6012.48
   sqlite3 data/guntacontrol.db "DELETE FROM counters WHERE name='heat_kwh';" # nur Wärme
   ```
 
-  Zeilen: `heat_kwh`, `pellets_kg`, `starts`, `runtime_s` (Laufzeit in Sekunden).
+  Zeilen: `heat_kwh`, `pellets_kg`, `starts`, `runtime_s` (Laufzeit in Sekunden)
+  und `since` (Beginn der Zählung, Unix-Millisekunden; wird beim Start mit leerer
+  Tabelle gesetzt, siehe `backfill`).
   Ein Zähler, der in Loxone zurückspringt, kann dort Statistiken verfälschen.
 
 ---

@@ -50,6 +50,13 @@
   }
 }
 
+@if (data()?.countersSince; as since) {
+  <p class="muted note">
+    Laufende Zähler (<code>WaermeGesamt</code>, <code>PelletsGesamt</code>, <code>StartsGesamt</code>, <code>LaufzeitGesamt</code>)
+    zählen seit {{ since | date:'dd.MM.yyyy HH:mm' }}.
+  </p>
+}
+
 <!-- Configuration check -->
 <div class="card">
   <h3>Konfigurations-Check</h3>

@@ -55,8 +55,10 @@ type History struct {
 	idx       map[string]int // channel -> position in sample.V
 	samples   []sample
 	pellets   PelletModel
-	counted   counters // running counters as stored in table "counters"
-	offset    Totals   // start values from the configuration, added on output only
+	counted   counters  // running counters as stored in table "counters"
+	offset    Totals    // start values from the configuration, added on output only
+	backfill  bool      // count the stored samples once when "counters" is empty
+	since     time.Time // start of the running counters (row "since"), zero = unknown
 }
 
 // Totals are the running counters (stored value + configured offset).
@@ -81,8 +83,9 @@ type PelletModel struct {
 }
 
 // NewHistory loads the retention window and the running counters from db (nil = in
-// memory only); offset is added to the counters by Totals.
-func NewHistory(db *sql.DB, interval, retention time.Duration, pellets PelletModel, offset Totals) *History {
+// memory only); offset is added to the counters by Totals. With backfill, empty counters
+// are computed once from all samples still in the database.
+func NewHistory(db *sql.DB, interval, retention time.Duration, pellets PelletModel, offset Totals, backfill bool) *History {
 	idx := make(map[string]int, len(HistoryChannels))
 	for i, c := range HistoryChannels {
 		idx[c] = i
@@ -94,6 +97,7 @@ func NewHistory(db *sql.DB, interval, retention time.Duration, pellets PelletMod
 		idx:       idx,
 		pellets:   pellets,
 		offset:    offset,
+		backfill:  backfill,
 	}
 	h.load()
 	return h
@@ -123,11 +127,11 @@ func (h *History) Add(ts time.Time, vals []boiler.Value) {
 		}
 	}
 	h.mu.Lock()
-	c := h.count(ts, row)
-	h.counted.heatKWh += c.heatKWh
-	h.counted.pelletsKg += c.pelletsKg
-	h.counted.starts += c.starts
-	h.counted.runtimeS += c.runtimeS
+	var c counters
+	if len(h.samples) > 0 {
+		c = h.count(h.samples[len(h.samples)-1], ts, row)
+	}
+	h.counted.add(c)
 	h.samples = append(h.samples, sample{T: ts, V: row})
 	cutoff := ts.Add(-h.retention)
 	if len(h.samples) > 0 && h.samples[0].T.Before(cutoff) {
@@ -143,12 +147,8 @@ func (h *History) Add(ts time.Time, vals []boiler.Value) {
 
 // count returns what the previous sample adds to the running counters for the time
 // until ts, capped at stale() like dayInsight; a start counts when the burner was off
-// before and runs now. Callers hold h.mu.
-func (h *History) count(ts time.Time, row []float64) (c counters) {
-	if len(h.samples) == 0 {
-		return c
-	}
-	prev := h.samples[len(h.samples)-1]
+// before and runs now. Live counting and the backfill share it.
+func (h *History) count(prev sample, ts time.Time, row []float64) (c counters) {
 	pos := h.idx[runningChannel]
 	running := func(v []float64) bool { return !math.IsNaN(v[pos]) && v[pos] > 0 }
 	if !running(prev.V) {
@@ -167,6 +167,21 @@ func (h *History) count(ts time.Time, row []float64) (c counters) {
 		c.pelletsKg = c.heatKWh / pm.Efficiency / pm.KWhPerKg
 	}
 	return c
+}
+
+func (c *counters) add(d counters) {
+	c.heatKWh += d.heatKWh
+	c.pelletsKg += d.pelletsKg
+	c.starts += d.starts
+	c.runtimeS += d.runtimeS
+}
+
+// CountersSince is when the running counters started (the oldest backfilled sample or
+// the first start with an empty counters table); zero = unknown (older installation).
+func (h *History) CountersSince() time.Time {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.since
 }
 
 // Totals returns the running counters plus the configured offset, unrounded.
@@ -384,6 +399,8 @@ type Insights struct {
 	Days    []DayInsight `json:"days"`
 	Summary Summary      `json:"summary"`
 	Hints   []Hint       `json:"hints"`
+	// CountersSince is the start of the running counters (unix millis), if known.
+	CountersSince *int64 `json:"countersSince,omitempty"`
 }
 
 // Insights computes the last `days` calendar days (today included) and a few hints.
@@ -408,6 +425,10 @@ func (h *History) Insights(days int) Insights {
 	}
 	out.Summary = summarize(out.Days)
 	out.Hints = h.hints(out.Days)
+	if s := h.CountersSince(); !s.IsZero() {
+		ms := s.UnixMilli()
+		out.CountersSince = &ms
+	}
 	return out
 }
 
@@ -617,20 +638,81 @@ func (h *History) hints(days []DayInsight) []Hint {
 // ---- persistence (SQLite) ----
 
 // load reads the running counters (missing rows = 0) and the retention window from
-// SQLite into memory.
+// SQLite into memory. An empty counters table is started (and backfilled) first.
 func (h *History) load() {
 	if h.db == nil {
 		return
 	}
-	if err := h.loadCounters(); err != nil {
-		log.Printf("history: loading counters failed: %v", err)
-	}
-	cutoff := time.Now().Add(-h.retention).UnixMilli()
-	rows, err := h.db.Query(
-		`SELECT ts, channel, value FROM samples WHERE ts >= ? ORDER BY ts`, cutoff)
+	n, err := h.loadCounters()
 	if err != nil {
-		log.Printf("history: load query failed: %v", err)
+		log.Printf("history: loading counters failed: %v", err)
+	} else if n == 0 {
+		h.startCounters()
+	}
+	samples, err := h.querySamples(time.Now().Add(-h.retention).UnixMilli())
+	if err != nil {
+		log.Printf("history: load failed: %v", err)
 		return
+	}
+	h.samples = samples
+	log.Printf("history: loaded %d samples from sqlite", len(h.samples))
+}
+
+// startCounters fills the empty counters table: with backfill from all stored samples
+// (same steps as live counting), otherwise counting starts now. Either way the row
+// "since" records the start for the UI.
+func (h *History) startCounters() {
+	since := time.UnixMilli(time.Now().UnixMilli()) // as stored, so a restart loads the same
+	var c counters
+	n := 0 // backfilled samples
+	if h.backfill {
+		all, err := h.querySamples(0)
+		if err != nil {
+			log.Printf("history: backfill failed: %v", err)
+			return
+		}
+		for i := 1; i < len(all); i++ {
+			c.add(h.count(all[i-1], all[i].T, all[i].V))
+		}
+		if len(all) > 0 {
+			since = all[0].T
+		}
+		n = len(all)
+	}
+	tx, err := h.db.Begin()
+	if err != nil {
+		log.Printf("history: begin failed: %v", err)
+		return
+	}
+	ms := time.Now().UnixMilli()
+	for _, kv := range []struct {
+		name string
+		v    float64
+	}{{"heat_kwh", c.heatKWh}, {"pellets_kg", c.pelletsKg}, {"starts", c.starts}, {"runtime_s", c.runtimeS},
+		{"since", float64(since.UnixMilli())}} {
+		if _, err := tx.Exec(`INSERT INTO counters(name, value, updated) VALUES(?, ?, ?)`, kv.name, kv.v, ms); err != nil {
+			tx.Rollback()
+			log.Printf("history: counter start failed: %v", err)
+			return
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		log.Printf("history: commit failed: %v", err)
+		return
+	}
+	h.counted, h.since = c, since
+	if h.backfill {
+		log.Printf("history: backfilled counters from %d samples since %s: %.1f kWh, %.1f kg, %.0f starts, %.2f h",
+			n, since.Format(time.RFC3339), c.heatKWh, c.pelletsKg, c.starts, c.runtimeS/3600)
+	}
+}
+
+// querySamples reads all samples from fromMs on, one per timestamp, ordered by time.
+func (h *History) querySamples(fromMs int64) ([]sample, error) {
+	rows, err := h.db.Query(
+		`SELECT ts, channel, value FROM samples WHERE ts >= ? ORDER BY ts`, fromMs)
+	if err != nil {
+		return nil, err
 	}
 	defer rows.Close()
 
@@ -642,8 +724,7 @@ func (h *History) load() {
 		var ch string
 		var val float64
 		if err := rows.Scan(&ms, &ch, &val); err != nil {
-			log.Printf("history: scan failed: %v", err)
-			return
+			return nil, err
 		}
 		if ms != curMs {
 			row := make([]float64, len(HistoryChannels))
@@ -658,22 +739,23 @@ func (h *History) load() {
 			cur.V[pos] = val
 		}
 	}
-	h.samples = samples
-	log.Printf("history: loaded %d samples from sqlite", len(h.samples))
+	return samples, rows.Err()
 }
 
-func (h *History) loadCounters() error {
+// loadCounters reads the counter rows and returns how many there were.
+func (h *History) loadCounters() (n int, err error) {
 	rows, err := h.db.Query(`SELECT name, value FROM counters`)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var name string
 		var v float64
 		if err := rows.Scan(&name, &v); err != nil {
-			return err
+			return n, err
 		}
+		n++
 		switch name {
 		case "heat_kwh":
 			h.counted.heatKWh = v
@@ -683,9 +765,11 @@ func (h *History) loadCounters() error {
 			h.counted.starts = v
 		case "runtime_s":
 			h.counted.runtimeS = v
+		case "since":
+			h.since = time.UnixMilli(int64(v))
 		}
 	}
-	return rows.Err()
+	return n, rows.Err()
 }
 
 // prune deletes samples older than the retention window from SQLite.

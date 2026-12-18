@@ -78,7 +78,7 @@ func run(cfgPath, dataDirOverride string) error {
 		PelletsKg:    cfg.Counters.PelletsKg,
 		Starts:       cfg.Counters.Starts,
 		RuntimeHours: cfg.Counters.RuntimeHours,
-	})
+	}, cfg.Counters.Backfill)
 	poller.AddSink(hist)
 
 	if cfg.Loxone.LegacyKeys {

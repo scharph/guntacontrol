@@ -1,5 +1,5 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { DecimalPipe } from '@angular/common';
+import { DatePipe, DecimalPipe } from '@angular/common';
 import { BoilerService } from '../core/api';
 import { DayInsight, Finding, HistSeries, Insights } from '../core/models';
 import { ChartSeries, TimeChart } from '../ui/time-chart';
@@ -25,7 +25,7 @@ const RANGES = [
 
 @Component({
   selector: 'app-insights',
-  imports: [TimeChart, DecimalPipe],
+  imports: [TimeChart, DecimalPipe, DatePipe],
   templateUrl: './insights.html',
   styleUrl: './insights.scss',
 })

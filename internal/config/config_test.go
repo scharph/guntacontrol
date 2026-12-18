@@ -64,11 +64,11 @@ func TestCounters(t *testing.T) {
 		}
 		return Load(path)
 	}
-	s, err := load("counters:\n  heatKWh: 12345.6\n  pelletsKg: 2500\n  starts: 4000\n  runtimeHours: 6000.5\n")
+	s, err := load("counters:\n  heatKWh: 12345.6\n  pelletsKg: 2500\n  starts: 4000\n  runtimeHours: 6000.5\n  backfill: true\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := s.Get().Counters, (Counters{HeatKWh: 12345.6, PelletsKg: 2500, Starts: 4000, RuntimeHours: 6000.5}); got != want {
+	if got, want := s.Get().Counters, (Counters{HeatKWh: 12345.6, PelletsKg: 2500, Starts: 4000, RuntimeHours: 6000.5, Backfill: true}); got != want {
 		t.Errorf("counters = %+v, want %+v", got, want)
 	}
 
