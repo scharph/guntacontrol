@@ -6,7 +6,7 @@ import { CircuitDay, CircuitDays } from '../core/models';
   selector: 'app-circuit-days-chart',
   template: `
     @for (c of rows(); track c.circuit) {
-      <div class="head">
+      <div class="head" [id]="'hk' + c.circuit">
         <span>{{ c.name }}</span>
         <!-- the line doubles as readout for the hovered/focused day -->
         <span class="readout">{{ active()?.circuit === c.circuit ? active()!.text : c.average }}</span>
@@ -54,7 +54,7 @@ import { CircuitDay, CircuitDays } from '../core/models';
   `,
   styles: `
     :host { display: block; }
-    .head { display: flex; justify-content: space-between; gap: 12px; margin: 14px 0 6px; font-size: 13px; }
+    .head { scroll-margin-top: 76px; display: flex; justify-content: space-between; gap: 12px; margin: 14px 0 6px; font-size: 13px; }
     .readout { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
     .plot { display: flex; gap: 8px; height: 84px; }
     .scale {

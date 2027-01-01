@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -47,11 +48,17 @@ type Loxone struct {
 	LegacyKeys bool `yaml:"legacyKeys" json:"legacyKeys"`
 }
 
+// defaultHideCircuits are the circuits not needed on the dashboard (HK6, HK7).
+var defaultHideCircuits = []int{6, 7}
+
 // Overview configures the dashboard (start page).
 type Overview struct {
 	// Circuits selects which heating circuits (0-based) are shown on the dashboard.
 	// Empty/unset shows all heating circuits.
 	Circuits []int `yaml:"circuits" json:"circuits"`
+	// HideCircuits leaves circuits out of the dashboard only; the other pages keep them.
+	// Unset = defaultHideCircuits, an empty list hides none. Circuits wins if it is set.
+	HideCircuits []int `yaml:"hideCircuits" json:"hideCircuits"`
 }
 
 // Pellets parameterises the pellet-consumption estimate on the Auswertung page:
@@ -131,6 +138,9 @@ func (c *Config) applyDefaults() {
 		c.Pellets.KWhPerKg = 4.8
 	}
 	// Overview.Circuits is left as-is: nil/empty means "show all heating circuits".
+	if c.Overview.HideCircuits == nil {
+		c.Overview.HideCircuits = slices.Clone(defaultHideCircuits)
+	}
 }
 
 // PollInterval is PollSeconds as a duration.
@@ -271,6 +281,16 @@ func (s *Store) LoxoneLegacyKeys() bool { return s.Get().Loxone.LegacyKeys }
 
 // OverviewCircuits returns the heating circuits shown on the dashboard.
 func (s *Store) OverviewCircuits() []int { return s.Get().Overview.Circuits }
+
+// OverviewHideCircuits returns the circuits left out of the dashboard; none when
+// overview.circuits selects the circuits explicitly.
+func (s *Store) OverviewHideCircuits() []int {
+	o := s.Get().Overview
+	if len(o.Circuits) > 0 {
+		return []int{}
+	}
+	return o.HideCircuits
+}
 
 // LoxoneMaxAge returns the data age after which Loxone reports online=0.
 func (s *Store) LoxoneMaxAge() time.Duration { return s.Get().LoxoneMaxAge() }

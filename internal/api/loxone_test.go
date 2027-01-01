@@ -35,6 +35,7 @@ func (fakeSettings) AllowWrite() bool               { return false }
 func (fakeSettings) ReadOnly() bool                 { return true }
 func (fakeSettings) SetReadOnly(bool) error         { return nil }
 func (fakeSettings) OverviewCircuits() []int        { return nil }
+func (fakeSettings) OverviewHideCircuits() []int    { return nil }
 func (f fakeSettings) LoxoneHide() ([]string, bool) { return f.hide, f.unconnected }
 func (fakeSettings) LoxoneMaxAge() time.Duration    { return time.Hour }
 func (f fakeSettings) LoxoneLegacyKeys() bool       { return f.legacy }

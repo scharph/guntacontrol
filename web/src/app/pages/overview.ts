@@ -1,5 +1,6 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
+import { RouterLink } from '@angular/router';
 import { BoilerService } from '../core/api';
 import { ToastService } from '../core/toast';
 import { errorText } from '../core/errors';
@@ -13,11 +14,11 @@ import {
   RELEASE_SYN,
   TILES,
 } from '../core/config';
-import { CircuitSetpoint, ModeOption } from '../core/models';
+import { CircuitDay, CircuitSetpoint, ModeOption } from '../core/models';
 
 @Component({
   selector: 'app-overview',
-  imports: [DecimalPipe],
+  imports: [DecimalPipe, RouterLink],
   templateUrl: './overview.html',
   styleUrl: './overview.scss',
 })
@@ -45,8 +46,33 @@ export class OverviewPage {
   // An empty selection means "show all".
   protected readonly circuits = computed(() => {
     const sel = this.boiler.circuits();
-    return sel.length ? CIRCUITS.filter((c) => sel.includes(c.index)) : CIRCUITS;
+    const hidden = this.boiler.hiddenCircuits();
+    return CIRCUITS.filter((c) => (!sel.length || sel.includes(c.index)) && !hidden.includes(c.index));
   });
+
+  // Pump runtime of yesterday and today per circuit index, refreshed every minute.
+  private readonly runtimes = signal<Record<number, CircuitDay[]>>({});
+
+  constructor() {
+    this.loadRuntimes();
+    const timer = setInterval(() => this.loadRuntimes(), 60_000);
+    inject(DestroyRef).onDestroy(() => clearInterval(timer));
+  }
+
+  private async loadRuntimes(): Promise<void> {
+    try {
+      const { circuits } = await this.boiler.circuitDays(2);
+      this.runtimes.set(Object.fromEntries(circuits.map((c) => [c.circuit, c.days])));
+    } catch {
+      this.runtimes.set({}); // shown as "–"; connection errors already have a banner
+    }
+  }
+
+  /** Pump runtime as text, e.g. "5,2 h"; "–" without data. */
+  protected runtime(index: number, day: 'today' | 'yesterday'): string {
+    const h = this.runtimes()[index]?.at(day === 'today' ? -1 : -2)?.hours;
+    return h === undefined ? '–' : `${h.toLocaleString('de-DE')} h`;
+  }
 
   /** Circuit card title: the boiler's own name (HKx11) if set, else the default. */
   protected circuitTitle(c: { index: number; title: string }): string {

@@ -27,6 +27,9 @@ overview:
   # Zeiten. Omit or leave empty to show only the active (configured) circuits
   # (HPx02 "Betrieb HK" != Kein); set a list to force specific ones, e.g. [0, 1, 4].
   circuits: []
+  # Circuits left out of the dashboard only (Auswertung, Heizkurve and Zeiten keep them).
+  # Default [6, 7]; [] hides none. Ignored when "circuits" is set.
+  hideCircuits: [6, 7]
 
 # Pellet-consumption estimate on the Auswertung page:
 # kg = ∫ Leistung % × nominalKW dt / efficiency / kwhPerKg

@@ -59,6 +59,8 @@ type SettingsStore interface {
 	SetReadOnly(on bool) error
 	// OverviewCircuits lists the heating circuits (0-based) shown on the dashboard.
 	OverviewCircuits() []int
+	// OverviewHideCircuits lists the circuits left out of the dashboard only.
+	OverviewHideCircuits() []int
 	// LoxoneHide lists channels hidden from Loxone and whether placeholder readings
 	// of unconnected sensors are hidden too.
 	LoxoneHide() ([]string, bool)
@@ -355,6 +357,7 @@ type valuesResponse struct {
 	ReadOnly         bool                           `json:"readOnly"`
 	AllowWrite       bool                           `json:"allowWrite"`
 	Circuits         []int                          `json:"circuits"`
+	HiddenCircuits   []int                          `json:"hiddenCircuits"` // left out of the dashboard only
 	CircuitNames     map[int]string                 `json:"circuitNames"`
 	CircuitPrograms  map[int]int                    `json:"circuitPrograms"`
 	CircuitSetpoints map[int]boiler.CircuitSetpoint `json:"circuitSetpoints"`
@@ -383,6 +386,7 @@ func (s *Server) handleValues(w http.ResponseWriter, r *http.Request) {
 		ReadOnly:             s.settings.ReadOnly(),
 		AllowWrite:           s.settings.AllowWrite(),
 		Circuits:             s.effectiveCircuits(r.Context()),
+		HiddenCircuits:       s.settings.OverviewHideCircuits(),
 		CircuitNames:         names,
 		CircuitPrograms:      programs,
 		CircuitSetpoints:     setpoints,

@@ -115,3 +115,31 @@ func TestLoadLoxoneHideUnconnectedDefault(t *testing.T) {
 		t.Error("missing file: hideUnconnected = false, want true")
 	}
 }
+
+func TestOverviewHideCircuits(t *testing.T) {
+	for yaml, want := range map[string][]int{
+		"pollSeconds: 10\n":                  {6, 7}, // default
+		"overview:\n  circuits: []\n":        {6, 7},
+		"overview:\n  hideCircuits: []\n":    {},
+		"overview:\n  hideCircuits: [2]\n":   {2},
+		"overview:\n  circuits: [0, 1, 6]\n": {}, // explicit selection wins
+	} {
+		p := filepath.Join(t.TempDir(), "guntacontrol.yaml")
+		if err := os.WriteFile(p, []byte(yaml), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		s, err := Load(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SetReadOnly(true); err != nil { // rewrites the file
+			t.Fatal(err)
+		}
+		if s, err = Load(p); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.OverviewHideCircuits(); !slices.Equal(got, want) {
+			t.Errorf("%q: OverviewHideCircuits() = %v, want %v", yaml, got, want)
+		}
+	}
+}
