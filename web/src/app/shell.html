@@ -70,7 +70,10 @@
 </div>
 
 @if (toasts.toast(); as t) {
-  <div class="toast" [class.ok]="t.kind === 'ok'" [class.err]="t.kind === 'err'">
-    {{ t.text }}
+  <div class="toast" [class.ok]="t.kind === 'ok'" [class.err]="t.kind === 'err'" role="status">
+    <span>{{ t.text }}</span>
+    @if (t.action; as a) {
+      <button type="button" (click)="toasts.runAction()">{{ a.label }}</button>
+    }
   </div>
 }

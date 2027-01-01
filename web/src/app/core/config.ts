@@ -9,10 +9,13 @@ export const PROGRAMS: ModeOption[] = [
   { value: 3, label: 'Heizen' },
   { value: 4, label: 'Absenken' },
   { value: 5, label: 'Absenken bis' },
-  { value: 6, label: 'WW Nachlauf' },
+  { value: 6, label: 'WW Nachlauf', alias: 'WW Nachladen' },
   { value: 7, label: 'Rostreinigung' },
   { value: 8, label: 'Handbetrieb' },
 ];
+
+// The everyday modes, always visible on the dashboard; the rest is behind "Weitere".
+export const MAIN_PROGRAMS = [1, 2, 4, 0];
 
 // K0010 "Kesselfreigabe" — whether the boiler may fire (par.cgi enum).
 export const RELEASE_SYN = 'K0010';

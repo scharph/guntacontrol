@@ -73,9 +73,23 @@ main { padding: 20px 16px 48px; max-width: 1100px; width: 100%; }
   box-shadow: 0 6px 24px rgb(0 0 0 / 25%);
   z-index: 50;
   animation: rise 0.2s ease-out;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  button {
+    min-height: 36px;
+    color: inherit;
+    font-weight: 700;
+    background: none;
+    border-color: currentColor;
+    &:hover:not(:disabled) { background: rgb(0 0 0 / 15%); }
+  }
 }
-.toast.ok { background: var(--ok); }
-.toast.err { background: var(--err); }
+/* fixed dark tones: the dark theme's --ok/--err are too light for white text */
+.toast.ok { background: #15803d; }
+.toast.err { background: #b91c1c; }
 .spacer-link { margin-left: auto; color: inherit; font-weight: 700; text-decoration: underline; }
 @keyframes rise { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
 

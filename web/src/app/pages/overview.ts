@@ -1,4 +1,4 @@
-import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, signal, viewChild } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { BoilerService } from '../core/api';
@@ -7,6 +7,7 @@ import { errorText } from '../core/errors';
 import {
   CIRCUITS,
   HK_PROGRAMS,
+  MAIN_PROGRAMS,
   PROGRAM_STATE_CHANNEL,
   PROGRAM_SYN,
   PROGRAMS,
@@ -14,11 +15,41 @@ import {
   RELEASE_SYN,
   TILES,
 } from '../core/config';
-import { CircuitDay, CircuitSetpoint, ModeOption } from '../core/models';
+import { CircuitDay, CircuitDef, CircuitSetpoint, ModeOption } from '../core/models';
+import { Confirmation, ConfirmDialog } from '../ui/confirm-dialog';
+
+// Mode changes that interrupt heating are confirmed first; all others apply at once and
+// can be undone from the toast.
+const CONFIRM_PROGRAM: Record<number, Confirmation> = {
+  0: {
+    title: 'Kessel ausschalten?',
+    text: 'Der Betriebsmodus wird auf „Aus“ gestellt. Heizung und Warmwasser werden nicht mehr versorgt, bis du wieder einen anderen Modus wählst.',
+    confirm: 'Ausschalten',
+  },
+  7: {
+    title: 'Rostreinigung starten?',
+    text: 'Der Kessel verlässt dafür den bisherigen Betriebsmodus.',
+    confirm: 'Rostreinigung starten',
+  },
+  8: {
+    title: 'Auf Handbetrieb umstellen?',
+    text: 'Der Kessel verlässt dafür den bisherigen Betriebsmodus. Stelle danach wieder auf „Normal“ zurück.',
+    confirm: 'Auf Handbetrieb umstellen',
+  },
+};
+const CONFIRM_RELEASE: Record<number, Confirmation> = {
+  1: {
+    title: 'Kessel sperren?',
+    text: 'Der Kessel springt nicht mehr an, bis die Freigabe wieder auf „Auto“ oder „Dauer“ steht.',
+    confirm: 'Sperren',
+  },
+};
+// Going back into these would start something again rather than restore a state.
+const NO_UNDO_TO = [6, 7, 8];
 
 @Component({
   selector: 'app-overview',
-  imports: [DecimalPipe, RouterLink],
+  imports: [DecimalPipe, RouterLink, ConfirmDialog],
   templateUrl: './overview.html',
   styleUrl: './overview.scss',
 })
@@ -26,7 +57,16 @@ export class OverviewPage {
   protected readonly boiler = inject(BoilerService);
   private readonly toast = inject(ToastService);
 
-  protected readonly PROGRAMS = PROGRAMS;
+  private readonly confirm = viewChild.required(ConfirmDialog);
+
+  protected readonly moreModes = signal(false);
+  /** Mode buttons: the everyday ones, the active one, and all others when expanded. */
+  protected readonly modes = computed(() => {
+    const active = this.activeProgram()?.value;
+    const main = MAIN_PROGRAMS.map((v) => PROGRAMS.find((m) => m.value === v)!);
+    const rest = PROGRAMS.filter((m) => !MAIN_PROGRAMS.includes(m.value));
+    return [...main, ...rest.filter((m) => this.moreModes() || m.value === active)];
+  });
   protected readonly HK_PROGRAMS = HK_PROGRAMS;
   protected readonly TILES = TILES;
   protected readonly RELEASE_MODES = RELEASE_MODES;
@@ -79,6 +119,14 @@ export class OverviewPage {
     return this.boiler.circuitNames()[String(c.index)] || c.title;
   }
 
+  /** Flow temperature, e.g. "34,5 °C"; empty without a sensor value. */
+  protected flow(c: CircuitDef): string {
+    const v = this.boiler.num(c.flowChannel);
+    return v == null
+      ? ''
+      : `${v.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} °C`;
+  }
+
   /** Currently selected program of a circuit (HKx01), or null if unknown. */
   protected circuitProgram(index: number): number | null {
     const p = this.boiler.circuitPrograms()[String(index)];
@@ -123,17 +171,39 @@ export class OverviewPage {
   /** Live main program as text, e.g. "HEIZEN". */
   protected readonly programText = computed(() => this.boiler.text(PROGRAM_STATE_CHANNEL));
 
-  /** Short running state for the hero meta. "Betrieb" is a bool on the Flex, so map it
-      to a label instead of showing a raw "true"/"false". */
-  protected readonly betriebText = computed(() => {
-    const c = this.boiler.channel('Betrieb');
-    if (!c) return '';
-    if (typeof c.value === 'boolean') return c.value ? 'In Betrieb' : 'Bereit';
-    return c.value == null || c.value === '' ? '' : String(c.value);
+  /** What the boiler is doing right now, e.g. "Heizt mit 58 %". */
+  protected readonly stateText = computed(() => {
+    const state = this.boiler.text('Betrieb').trim().toUpperCase();
+    const power = this.boiler.num('Leistung');
+    if (state === 'STÖRUNG') return 'Störung';
+    if (state === 'START') return 'Startet';
+    if (state === 'ZÜNDUNG') return 'Zündet';
+    if (state === 'NACHLAUF') return 'Läuft nach';
+    if (power != null && power > 0) return `Heizt mit ${power.toFixed(0)} %`;
+    if (this.boiler.boilerRelease() === 1) return 'Gesperrt (Freigabe aus)';
+    if (power === 0 || state === 'AUS' || state === 'FALSE') return 'Heizt gerade nicht';
+    return state ? 'In Betrieb' : '';
   });
 
-  /** The PROGRAMS entry whose label matches the live program text (for highlighting). */
-  protected readonly activeProgram = computed(() => matchMode(this.programText(), PROGRAMS));
+  /** Buffer charge and hot water for the status line; unconnected sensors are left out. */
+  protected readonly supplies = computed(() => {
+    const out: string[] = [];
+    const charge = this.boiler.num('Pufferladung');
+    if (charge != null) out.push(`Puffer ${charge.toFixed(0)} %`);
+    const water = this.boiler.num('Warmwasser 0');
+    if (water != null && water > -20 && water < 120) out.push(`Warmwasser ${water.toFixed(0)} °C`);
+    return out;
+  });
+
+  // A mode just written, shown until the next poll reports it.
+  private readonly written = signal<number | null>(null);
+  private writtenTimer?: ReturnType<typeof setTimeout>;
+
+  /** The current main program: just written, else matched from the live program text. */
+  protected readonly activeProgram = computed(() => {
+    const w = this.written();
+    return w === null ? matchMode(this.programText(), PROGRAMS) : PROGRAMS.find((m) => m.value === w);
+  });
 
   // The "Heizkreis N" daqdata channel is a bool (circuit pump EIN/AUS), not a text
   // program state, so it reflects activity rather than the selected HK program.
@@ -156,27 +226,58 @@ export class OverviewPage {
   }
 
   protected async setProgram(value: number): Promise<void> {
-    await this.write(PROGRAM_SYN, value, labelOf(PROGRAMS, value));
+    const question = CONFIRM_PROGRAM[value];
+    if (question && !(await this.confirm().ask(question))) return;
+    await this.writeProgram(value, this.activeProgram()?.value);
   }
 
-  protected async setCircuit(syn: string, value: number): Promise<void> {
-    await this.write(syn, value, labelOf(HK_PROGRAMS, value));
+  private async writeProgram(value: number, previous?: number): Promise<void> {
+    const text = `Betriebsmodus auf „${labelOf(PROGRAMS, value)}“ gestellt`;
+    const undo =
+      previous === undefined || previous === value || NO_UNDO_TO.includes(previous)
+        ? undefined
+        : () => this.writeProgram(previous);
+    if (await this.write(PROGRAM_SYN, value, text, undo)) {
+      this.written.set(value);
+      clearTimeout(this.writtenTimer);
+      this.writtenTimer = setTimeout(() => this.written.set(null), 15_000);
+    }
+  }
+
+  protected setCircuit(c: CircuitDef, value: number): Promise<boolean> {
+    return this.writeCircuit(c, value, this.circuitProgram(c.index));
+  }
+
+  private writeCircuit(c: CircuitDef, value: number, previous: number | null): Promise<boolean> {
+    const text = `${this.circuitTitle(c)} auf „${labelOf(HK_PROGRAMS, value)}“ gestellt`;
+    const undo =
+      previous === null || previous === value ? undefined : () => this.writeCircuit(c, previous, null);
+    return this.write(c.syn, value, text, undo);
   }
 
   protected async setRelease(value: number): Promise<void> {
-    await this.write(RELEASE_SYN, value, labelOf(RELEASE_MODES, value));
+    const question = CONFIRM_RELEASE[value];
+    if (question && !(await this.confirm().ask(question))) return;
+    await this.writeRelease(value, this.boiler.boilerRelease());
+  }
+
+  private writeRelease(value: number, previous: number): Promise<boolean> {
+    const text = `Kesselfreigabe auf „${labelOf(RELEASE_MODES, value)}“ gestellt`;
+    const undo = previous < 0 || previous === value ? undefined : () => this.writeRelease(previous, -1);
+    return this.write(RELEASE_SYN, value, text, undo);
   }
 
   /** Requests a one-off hot-water reload (BKx06 = Ja). */
   protected async reloadDHW(syn: string): Promise<void> {
-    await this.write(syn, 1, 'Nachladen');
+    await this.write(syn, 1, 'Warmwasser wird nachgeladen');
   }
 
-  private async write(syn: string, value: number, label: string): Promise<void> {
-    if (this.busy()) return;
+  /** Writes a parameter and reports the result; undo is offered on success if given. */
+  private async write(syn: string, value: number, done: string, undo?: () => void): Promise<boolean> {
+    if (this.busy()) return false;
     if (!this.boiler.canWrite()) {
       this.toast.show('err', 'Schreibschutz aktiv – in den Einstellungen deaktivieren');
-      return;
+      return false;
     }
     this.busy.set(syn);
     this.toast.clear();
@@ -184,11 +285,13 @@ export class OverviewPage {
       const res = await this.boiler.setParam(syn, value);
       if (res.error) {
         this.toast.show('err', res.error);
-      } else {
-        this.toast.show('ok', `${syn} → ${label} gesetzt`);
+        return false;
       }
+      this.toast.show('ok', done, undo && { label: 'Rückgängig', run: undo });
+      return true;
     } catch (e) {
       this.toast.show('err', errorText(e));
+      return false;
     } finally {
       this.busy.set(null);
     }
@@ -209,15 +312,20 @@ function labelOf(modes: ModeOption[], value: number): string {
   return modes.find((m) => m.value === value)?.label ?? String(value);
 }
 
-// Matches a live state string ("HEIZEN", "Normal", ...) to a mode option by label,
-// case-insensitively and tolerant of the device's abbreviations.
+// Matches a live state ("HEIZEN", "Normal", "4", ...) to a mode option, case-insensitively
+// and tolerant of abbreviations. Exact matches win, then the longest label, so that
+// "ABSENKEN BIS" is not taken for "Absenken".
 function matchMode(state: string, modes: ModeOption[]): ModeOption | undefined {
   const s = state.trim().toUpperCase();
   if (!s) return undefined;
-  return modes.find((m) => {
-    const l = m.label.toUpperCase();
-    return l === s || s.startsWith(l) || l.startsWith(s);
-  });
+  const labels = (m: ModeOption) => [m.label, m.alias ?? m.label].map((l) => l.toUpperCase());
+  return (
+    modes.find((m) => String(m.value) === s || labels(m).includes(s)) ??
+    [...modes]
+      .sort((a, b) => b.label.length - a.label.length)
+      .find((m) => labels(m).some((l) => s.startsWith(l))) ??
+    modes.find((m) => labels(m).some((l) => l.startsWith(s)))
+  );
 }
 
 // Formats a setpoint the German way with a degree sign: 21.5 -> "21,5°".

@@ -1,29 +1,29 @@
-<!-- Hero: current program + mode selector -->
-<section class="hero">
-  <div class="hero-head">
-    <div>
-      <p class="hero-label">Betriebsmodus</p>
-      <p class="hero-value">{{ activeProgram()?.label || programText() || '–' }}</p>
-    </div>
-    <div class="hero-meta">
-      @if (betriebText()) { <span>{{ betriebText() }}</span> }
-      @if (boiler.num('Leistung') != null) {
-        <span>{{ boiler.num('Leistung') | number:'1.0-0' }} % Leistung</span>
-      }
-    </div>
-  </div>
+<app-confirm-dialog />
 
-  <div class="modes">
-    @for (m of PROGRAMS; track m.value) {
+<!-- Hero: what the boiler is doing, then the mode selector -->
+<section class="hero">
+  <p class="hero-value">{{ stateText() || '–' }}</p>
+  @if (supplies().length) {
+    <p class="hero-supplies">{{ supplies().join(' · ') }}</p>
+  }
+
+  <p class="hero-label">Betriebsmodus: <strong>{{ activeProgram()?.label || programText() || '–' }}</strong></p>
+  <div class="modes" id="modes">
+    @for (m of modes(); track m.value) {
       <button
         class="mode"
         [class.active]="activeProgram()?.value === m.value"
+        [attr.aria-pressed]="activeProgram()?.value === m.value"
         [disabled]="busy() === 'PR001' || !boiler.canWrite()"
         (click)="setProgram(m.value)">
         {{ m.label }}
       </button>
     }
   </div>
+  <button class="more-modes" type="button" aria-controls="modes" [attr.aria-expanded]="moreModes()"
+    (click)="moreModes.set(!moreModes())">
+    {{ moreModes() ? 'Weniger Modi ▴' : 'Weitere Modi ▾' }}
+  </button>
 </section>
 
 <!-- Sensor tiles -->
@@ -101,20 +101,16 @@
       <div class="circuit">
         <div class="circuit-head">
           <span class="circuit-title">{{ circuitTitle(c) }}</span>
-          <span class="circuit-flow">
-            @if (boiler.num(c.flowChannel) != null) {
-              {{ boiler.num(c.flowChannel) | number:'1.1-1' }} °C
-            } @else { — }
-          </span>
+          @if (flow(c); as f) {
+            <span class="circuit-flow"><small>Vorlauf</small> {{ f }}</span>
+          }
         </div>
         <div class="circuit-state">
           <span class="badge" [class.on]="circuitActive(c.stateChannel)">
-            {{ circuitActive(c.stateChannel) ? 'Aktiv' : 'Aus' }}
+            {{ circuitActive(c.stateChannel) ? 'Pumpe läuft' : 'Pumpe steht' }}
           </span>
           @if (effectiveSetpoint(c.index); as sp) {
             <span class="circuit-hint">Soll <strong>{{ sp }}</strong></span>
-          } @else {
-            <span class="circuit-hint">Programm setzen:</span>
           }
         </div>
         <a class="circuit-runtime" routerLink="/insights" [fragment]="'hk' + c.index"
@@ -124,13 +120,15 @@
           <span>Heute <strong>{{ runtime(c.index, 'today') }}</strong></span>
           <span>Gestern <strong>{{ runtime(c.index, 'yesterday') }}</strong></span>
         </a>
-        <div class="seg">
+        <p class="seg-label" [id]="'prog' + c.index">Programm</p>
+        <div class="seg programs" role="group" [attr.aria-labelledby]="'prog' + c.index">
           @for (m of HK_PROGRAMS; track m.value) {
             <button
               class="seg-btn"
               [class.active]="circuitProgram(c.index) === m.value"
               [disabled]="busy() === c.syn || !boiler.canWrite()"
-              (click)="setCircuit(c.syn, m.value)">
+              [attr.aria-pressed]="circuitProgram(c.index) === m.value"
+              (click)="setCircuit(c, m.value)">
               {{ m.label }}
               @if (programTemp(c.index, m.value); as t) { <span class="seg-temp">{{ t }}</span> }
             </button>
