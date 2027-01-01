@@ -62,6 +62,7 @@ export interface ParamAck {
 export interface ModeOption {
   value: number;
   label: string;
+  alias?: string; // other text the boiler reports for this mode
 }
 
 // Definition of a single sensor tile on the dashboard.

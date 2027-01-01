@@ -2,27 +2,33 @@
 
 /* ---- hero ---- */
 .hero {
-  background: linear-gradient(135deg, var(--accent-2), var(--accent));
+  /* the light-theme accent in both themes: white text needs the dark orange */
+  background: linear-gradient(135deg, #9a3412, #c2410c);
   color: #fff;
   border-radius: var(--radius);
   padding: 20px;
   box-shadow: var(--shadow);
   margin-bottom: 18px;
 }
-.hero-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  margin-bottom: 16px;
-}
-.hero-label { text-transform: uppercase; letter-spacing: 0.08em; font-size: 12px; opacity: 0.85; }
-.hero-value { font-size: 34px; font-weight: 700; line-height: 1.1; }
-.hero-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 13px; opacity: 0.9; }
+.hero-value { font-size: 30px; font-weight: 700; line-height: 1.15; }
+.hero-supplies { font-size: 16px; margin-top: 4px; }
+.hero-label { font-size: 14px; margin: 18px 0 8px; }
 
 .modes {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  grid-template-columns: repeat(4, 1fr);
   gap: 8px;
+}
+.more-modes {
+  margin-top: 8px;
+  padding: 8px 0;
+  min-height: 40px;
+  background: none;
+  border-color: transparent;
+  color: #fff;
+  font-size: 13.5px;
+  font-weight: 600;
+  &:hover:not(:disabled) { background: none; text-decoration: underline; }
 }
 .mode {
   border: 1px solid rgb(255 255 255 / 35%);
@@ -36,7 +42,7 @@
 }
 .mode:hover:not(:disabled) { background: rgb(255 255 255 / 24%); }
 .mode:active:not(:disabled) { transform: translateY(1px); }
-.mode.active { background: #fff; color: var(--accent-2); border-color: #fff; }
+.mode.active { background: #fff; color: #9a3412; border-color: #fff; }
 .mode:disabled { opacity: 0.55; cursor: progress; }
 
 /* ---- tiles ---- */
@@ -79,6 +85,8 @@
 .circuit-state { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 4px 0 10px; }
 .badge {
   display: inline-block;
+  flex: none;
+  white-space: nowrap;
   padding: 2px 10px;
   border-radius: 999px;
   font-size: 12px;
@@ -104,6 +112,8 @@
   &:hover .more { text-decoration: underline; }
 }
 
+.circuit-flow small { color: var(--muted); font-weight: 500; }
+.seg-label { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
 .seg { display: flex; gap: 6px; flex-wrap: wrap; }
 .seg-btn {
   flex: 1 1 auto;
@@ -111,6 +121,13 @@
   padding: 7px 6px;
   font-size: 12.5px;
   font-weight: 600;
+}
+/* five circuit programs: always 3 + 2, filling both rows */
+.seg.programs {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  .seg-btn { grid-column: span 2; padding: 7px 2px; }
+  .seg-btn:nth-child(n + 4) { grid-column: span 3; }
 }
 .seg-btn:disabled { opacity: 0.55; cursor: progress; }
 .seg-temp { font-weight: 500; opacity: 0.75; margin-left: 4px; font-variant-numeric: tabular-nums; }
@@ -127,7 +144,7 @@ td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
 tr:last-child td { border-bottom: none; }
 
 @media (max-width: 520px) {
-  .hero-value { font-size: 28px; }
-  .hero-head { flex-direction: column; gap: 8px; }
-  .hero-meta { align-items: flex-start; }
+  .hero { padding-bottom: 10px; }
+  .hero-value { font-size: 26px; }
+  .modes { grid-template-columns: repeat(2, 1fr); }
 }
