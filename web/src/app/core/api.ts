@@ -4,6 +4,8 @@ import { firstValueFrom } from 'rxjs';
 import {
   AuditResponse,
   ChannelValue,
+  CircuitDays,
+  CircuitRuns,
   ConfigCheckResponse,
   HeatCurvesResponse,
   HistoryResponse,
@@ -138,6 +140,16 @@ export class BoilerService {
   insights(days: number): Promise<Insights> {
     const params = new HttpParams().set('days', String(days));
     return firstValueFrom(this.http.get<Insights>('/api/insights', { params }));
+  }
+
+  circuitRuns(from: number, to: number): Promise<{ circuits: CircuitRuns[] }> {
+    const params = new HttpParams().set('from', String(from)).set('to', String(to));
+    return firstValueFrom(this.http.get<{ circuits: CircuitRuns[] }>('/api/circuit-runs', { params }));
+  }
+
+  circuitDays(days: number): Promise<{ circuits: CircuitDays[] }> {
+    const params = new HttpParams().set('days', String(days));
+    return firstValueFrom(this.http.get<{ circuits: CircuitDays[] }>('/api/circuit-days', { params }));
   }
 
   configCheck(): Promise<ConfigCheckResponse> {

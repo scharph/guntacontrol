@@ -32,6 +32,16 @@ var HistoryChannels = []string{
 	"Vorlauf Ist 6",
 	"Vorlauf Ist 7",
 	"Vorlauf Ist 8",
+	// Circuit pump state (EIN/AUS as 1/0) — recorded for the circuit runtimes.
+	"Heizkreis 0",
+	"Heizkreis 1",
+	"Heizkreis 2",
+	"Heizkreis 3",
+	"Heizkreis 4",
+	"Heizkreis 5",
+	"Heizkreis 6",
+	"Heizkreis 7",
+	"Heizkreis 8",
 }
 
 // runningChannel drives the burner-running gate (starts, runtime, cycle length):

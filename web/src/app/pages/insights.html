@@ -1,10 +1,10 @@
 <section class="page-head">
   <h2>Auswertung</h2>
   <label class="days">
-    Zeitraum Tabelle
-    <select [value]="days()" (change)="setDays(+$any($event.target).value)">
+    Zeitraum Tage
+    <select (change)="setDays(+$any($event.target).value)">
       @for (d of [7, 14, 30, 60]; track d) {
-        <option [value]="d">{{ d }} Tage</option>
+        <option [value]="d" [selected]="d === days()">{{ d }} Tage</option>
       }
     </select>
   </label>
@@ -105,6 +105,21 @@
     </div>
   </div>
   <app-time-chart [series]="chartSeries()" [from]="from()" [to]="to()" />
+  @if (circuitRuns().length) {
+    <h4>Heizkreispumpen</h4>
+    <app-circuit-timeline [circuits]="circuitRuns()" [names]="circuitNames()" [from]="from()" [to]="to()" />
+  }
+</div>
+
+<!-- Circuit pump runtime per day -->
+<div class="card">
+  <h3>Heizkreis-Laufzeit pro Tag</h3>
+  @if (circuitDays().length) {
+    <app-circuit-days-chart [circuits]="circuitDays()" [names]="circuitNames()" />
+    <p class="muted note">Stunden, in denen die Heizkreispumpe lief (Kanal „Heizkreis N“ = EIN). Blasse Balken: unter 50 % Daten. Punkt: keine Daten.</p>
+  } @else {
+    <p class="muted">Noch keine Pumpendaten – die Laufzeiten werden erst ab dieser Version aufgezeichnet.</p>
+  }
 </div>
 
 <!-- Daily table -->

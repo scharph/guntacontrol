@@ -1,7 +1,9 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { BoilerService } from '../core/api';
-import { DayInsight, Finding, HistSeries, Insights } from '../core/models';
+import { CircuitDays, CircuitRuns, DayInsight, Finding, HistSeries, Insights } from '../core/models';
+import { CircuitDaysChart } from '../ui/circuit-days-chart';
+import { CircuitTimeline } from '../ui/circuit-timeline';
 import { ChartSeries, TimeChart } from '../ui/time-chart';
 
 interface ChartDef {
@@ -25,7 +27,7 @@ const RANGES = [
 
 @Component({
   selector: 'app-insights',
-  imports: [TimeChart, DecimalPipe, DatePipe],
+  imports: [TimeChart, CircuitTimeline, CircuitDaysChart, DecimalPipe, DatePipe],
   templateUrl: './insights.html',
   styleUrl: './insights.scss',
 })
@@ -42,6 +44,9 @@ export class InsightsPage {
   protected readonly findings = signal<Finding[] | null>(null);
   protected readonly checkError = signal('');
   private readonly series = signal<HistSeries[]>([]);
+  protected readonly circuitRuns = signal<CircuitRuns[]>([]);
+  protected readonly circuitDays = signal<CircuitDays[]>([]);
+  protected readonly circuitNames = this.boiler.circuitNames;
   protected readonly from = signal(0);
   protected readonly to = signal(0);
 
@@ -111,7 +116,13 @@ export class InsightsPage {
 
   private async loadInsights(): Promise<void> {
     try {
-      this.data.set(await this.boiler.insights(this.days()));
+      const days = this.days();
+      const [insights, circuits] = await Promise.all([
+        this.boiler.insights(days),
+        this.boiler.circuitDays(days),
+      ]);
+      this.data.set(insights);
+      this.circuitDays.set(circuits.circuits);
       this.error.set('');
     } catch {
       this.error.set('Auswertung konnte nicht geladen werden.');
@@ -125,12 +136,16 @@ export class InsightsPage {
     this.to.set(to);
     this.loading.set(true);
     try {
-      const res = await this.boiler.history(
-        CHART_POINTS.map((c) => c.channel),
-        from,
-        to,
-      );
+      const [res, runs] = await Promise.all([
+        this.boiler.history(
+          CHART_POINTS.map((c) => c.channel),
+          from,
+          to,
+        ),
+        this.boiler.circuitRuns(from, to),
+      ]);
       this.series.set(res.series);
+      this.circuitRuns.set(runs.circuits);
       this.error.set('');
     } catch {
       this.error.set('Verlaufsdaten konnten nicht geladen werden.');
