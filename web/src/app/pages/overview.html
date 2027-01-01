@@ -119,8 +119,10 @@
         </div>
         <a class="circuit-runtime" routerLink="/insights" [fragment]="'hk' + c.index"
           [attr.aria-label]="'Laufzeit-Details ' + circuitTitle(c)">
-          <span>Heute <strong>{{ runtime(c.index, 'today') }}</strong> · gestern <strong>{{ runtime(c.index, 'yesterday') }}</strong></span>
-          <span class="more">Laufzeit ›</span>
+          <span>Pumpenlaufzeit</span>
+          <span class="more">Details ›</span>
+          <span>Heute <strong>{{ runtime(c.index, 'today') }}</strong></span>
+          <span>Gestern <strong>{{ runtime(c.index, 'yesterday') }}</strong></span>
         </a>
         <div class="seg">
           @for (m of HK_PROGRAMS; track m.value) {

@@ -89,9 +89,9 @@
 .badge.on { background: var(--ok-soft); color: var(--ok); }
 .circuit-hint { color: var(--muted); }
 .circuit-runtime {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
   padding: 7px 10px;
   margin-bottom: 10px;
   border-radius: 8px;
@@ -100,7 +100,7 @@
   font-size: 13px;
   text-decoration: none;
   strong { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
-  .more { color: var(--accent); font-weight: 600; white-space: nowrap; }
+  .more { justify-self: end; color: var(--accent); font-weight: 600; white-space: nowrap; }
   &:hover .more { text-decoration: underline; }
 }
 
