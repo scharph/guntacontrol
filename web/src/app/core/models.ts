@@ -117,6 +117,32 @@ export interface InsightSummary {
   avgCycleMinutes?: number;
 }
 
+// ---- Heizkreis-Laufzeiten (circuit pump EIN/AUS) ----
+
+/** Known, constant pump state; times without data are covered by no span. */
+export interface CircuitSpan {
+  from: number; // unix millis
+  to: number;
+  on: boolean;
+}
+
+export interface CircuitRuns {
+  circuit: number; // 0-based
+  hours: number;
+  spans: CircuitSpan[];
+}
+
+export interface CircuitDay {
+  date: string;
+  coverage: number;
+  hours?: number; // missing = no data
+}
+
+export interface CircuitDays {
+  circuit: number; // 0-based
+  days: CircuitDay[];
+}
+
 export interface Hint {
   level: 'info' | 'warn';
   title: string;

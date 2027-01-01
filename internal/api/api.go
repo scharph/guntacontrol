@@ -9,8 +9,10 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -146,6 +148,8 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/api/settings", s.handleSettings)
 	mux.HandleFunc("/api/history", s.handleHistory)
 	mux.HandleFunc("/api/insights", s.handleInsights)
+	mux.HandleFunc("/api/circuit-runs", s.handleCircuitRuns)
+	mux.HandleFunc("/api/circuit-days", s.handleCircuitDays)
 	mux.HandleFunc("/api/schedules", s.handleSchedules)
 	mux.HandleFunc("/api/heatcurve", s.handleHeatCurves)
 	mux.HandleFunc("/api/params", s.handleParams)
@@ -153,6 +157,19 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/api/audit", s.handleAudit)
 	s.registerLoxone(mux)
 	return mux
+}
+
+// timeRange reads ?from=<ms>&to=<ms>, defaulting to the last 24 hours.
+func timeRange(q url.Values) (from, to time.Time) {
+	to = time.Now()
+	from = to.Add(-24 * time.Hour)
+	if ms, err := strconv.ParseInt(q.Get("from"), 10, 64); err == nil {
+		from = time.UnixMilli(ms)
+	}
+	if ms, err := strconv.ParseInt(q.Get("to"), 10, 64); err == nil {
+		to = time.UnixMilli(ms)
+	}
+	return from, to
 }
 
 // handleHistory returns downsampled series for the Auswertung chart:
@@ -164,18 +181,7 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	to := time.Now()
-	from := to.Add(-24 * time.Hour)
-	if v := q.Get("from"); v != "" {
-		if ms, err := strconv.ParseInt(v, 10, 64); err == nil {
-			from = time.UnixMilli(ms)
-		}
-	}
-	if v := q.Get("to"); v != "" {
-		if ms, err := strconv.ParseInt(v, 10, 64); err == nil {
-			to = time.UnixMilli(ms)
-		}
-	}
+	from, to := timeRange(q)
 	channels := store.HistoryChannels
 	if v := q.Get("channels"); v != "" {
 		channels = strings.Split(v, ",")
@@ -207,6 +213,41 @@ func (s *Server) handleInsights(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, s.history.Insights(days))
+}
+
+// handleCircuitRuns returns the pump timeline per shown heating circuit:
+//
+//	GET /api/circuit-runs?from=<ms>&to=<ms>
+func (s *Server) handleCircuitRuns(w http.ResponseWriter, r *http.Request) {
+	if s.history == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "history disabled"})
+		return
+	}
+	from, to := timeRange(r.URL.Query())
+	circuits := s.history.CircuitRuns(from, to)
+	if f := s.circuitFilter(r.Context()); f != nil {
+		circuits = slices.DeleteFunc(circuits, func(c store.CircuitRuns) bool { return !f[c.Circuit] })
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"circuits": circuits})
+}
+
+// handleCircuitDays returns the daily pump runtime per shown heating circuit:
+//
+//	GET /api/circuit-days?days=14
+func (s *Server) handleCircuitDays(w http.ResponseWriter, r *http.Request) {
+	if s.history == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "history disabled"})
+		return
+	}
+	days := 14
+	if n, err := strconv.Atoi(r.URL.Query().Get("days")); err == nil {
+		days = n
+	}
+	circuits := s.history.CircuitDays(time.Now(), days)
+	if f := s.circuitFilter(r.Context()); f != nil {
+		circuits = slices.DeleteFunc(circuits, func(c store.CircuitDays) bool { return !f[c.Circuit] })
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"circuits": circuits})
 }
 
 // handleSchedules returns the decoded time programs ("Uhrenprogramme"), read-only.
