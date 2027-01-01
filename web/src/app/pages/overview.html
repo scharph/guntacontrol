@@ -42,11 +42,11 @@
 </section>
 
 <!-- Boiler release + hot water -->
-@if (boiler.boilerRelease() >= 0 || tanks().length) {
+@if (release() >= 0 || tanks().length) {
 <section class="circuits">
   <h2>Kessel &amp; Warmwasser</h2>
   <div class="circuit-grid">
-    @if (boiler.boilerRelease() >= 0) {
+    @if (release() >= 0) {
       <div class="circuit">
         <div class="circuit-head">
           <span class="circuit-title">Kesselfreigabe</span>
@@ -58,7 +58,7 @@
           @for (m of RELEASE_MODES; track m.value) {
             <button
               class="seg-btn"
-              [class.active]="boiler.boilerRelease() === m.value"
+              [class.active]="release() === m.value"
               [disabled]="busy() === RELEASE_SYN || !boiler.canWrite()"
               (click)="setRelease(m.value)">
               {{ m.label }}
