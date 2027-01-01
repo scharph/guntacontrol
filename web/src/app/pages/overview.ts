@@ -129,7 +129,8 @@ export class OverviewPage {
 
   /** Currently selected program of a circuit (HKx01), or null if unknown. */
   protected circuitProgram(index: number): number | null {
-    const p = this.boiler.circuitPrograms()[String(index)];
+    const syn = CIRCUITS.find((c) => c.index === index)?.syn ?? '';
+    const p = this.written()[syn] ?? this.boiler.circuitPrograms()[String(index)];
     return typeof p === 'number' ? p : null;
   }
 
@@ -180,7 +181,7 @@ export class OverviewPage {
     if (state === 'ZÜNDUNG') return 'Zündet';
     if (state === 'NACHLAUF') return 'Läuft nach';
     if (power != null && power > 0) return `Heizt mit ${power.toFixed(0)} %`;
-    if (this.boiler.boilerRelease() === 1) return 'Gesperrt (Freigabe aus)';
+    if (this.release() === 1) return 'Gesperrt (Freigabe aus)';
     if (power === 0 || state === 'AUS' || state === 'FALSE') return 'Heizt gerade nicht';
     return state ? 'In Betrieb' : '';
   });
@@ -195,14 +196,31 @@ export class OverviewPage {
     return out;
   });
 
-  // A mode just written, shown until the next poll reports it.
-  private readonly written = signal<number | null>(null);
-  private writtenTimer?: ReturnType<typeof setTimeout>;
+  // Values just written, by synonym. They stand in for the snapshot until it has caught up,
+  // so the buttons react at once and undo knows the setting right before a change.
+  private readonly written = signal<Record<string, number>>({});
+  private readonly writtenTimers: Record<string, ReturnType<typeof setTimeout>> = {};
+
+  private remember(syn: string, value: number): void {
+    this.written.update((w) => ({ ...w, [syn]: value }));
+    clearTimeout(this.writtenTimers[syn]);
+    this.writtenTimers[syn] = setTimeout(
+      () => this.written.update(({ [syn]: _, ...rest }) => rest),
+      15_000,
+    );
+  }
+
+  /** Kesselfreigabe K0010, -1 if unknown. */
+  protected readonly release = computed(
+    () => this.written()[RELEASE_SYN] ?? this.boiler.boilerRelease(),
+  );
 
   /** The current main program: just written, else matched from the live program text. */
   protected readonly activeProgram = computed(() => {
-    const w = this.written();
-    return w === null ? matchMode(this.programText(), PROGRAMS) : PROGRAMS.find((m) => m.value === w);
+    const w = this.written()[PROGRAM_SYN];
+    return w === undefined
+      ? matchMode(this.programText(), PROGRAMS)
+      : PROGRAMS.find((m) => m.value === w);
   });
 
   // The "Heizkreis N" daqdata channel is a bool (circuit pump EIN/AUS), not a text
@@ -237,11 +255,7 @@ export class OverviewPage {
       previous === undefined || previous === value || NO_UNDO_TO.includes(previous)
         ? undefined
         : () => this.writeProgram(previous);
-    if (await this.write(PROGRAM_SYN, value, text, undo)) {
-      this.written.set(value);
-      clearTimeout(this.writtenTimer);
-      this.writtenTimer = setTimeout(() => this.written.set(null), 15_000);
-    }
+    await this.write(PROGRAM_SYN, value, text, undo);
   }
 
   protected setCircuit(c: CircuitDef, value: number): Promise<boolean> {
@@ -258,7 +272,7 @@ export class OverviewPage {
   protected async setRelease(value: number): Promise<void> {
     const question = CONFIRM_RELEASE[value];
     if (question && !(await this.confirm().ask(question))) return;
-    await this.writeRelease(value, this.boiler.boilerRelease());
+    await this.writeRelease(value, this.release());
   }
 
   private writeRelease(value: number, previous: number): Promise<boolean> {
@@ -287,6 +301,7 @@ export class OverviewPage {
         this.toast.show('err', res.error);
         return false;
       }
+      this.remember(syn, value);
       this.toast.show('ok', done, undo && { label: 'Rückgängig', run: undo });
       return true;
     } catch (e) {
