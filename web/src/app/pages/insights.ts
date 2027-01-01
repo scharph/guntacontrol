@@ -1,5 +1,6 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { afterNextRender, Component, computed, inject, Injector, signal } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
+import { ActivatedRoute } from '@angular/router';
 import { BoilerService } from '../core/api';
 import { CircuitDays, CircuitRuns, DayInsight, Finding, HistSeries, Insights } from '../core/models';
 import { CircuitDaysChart } from '../ui/circuit-days-chart';
@@ -33,6 +34,8 @@ const RANGES = [
 })
 export class InsightsPage {
   private readonly boiler = inject(BoilerService);
+  private readonly injector = inject(Injector);
+  private readonly fragment = inject(ActivatedRoute).snapshot.fragment;
 
   protected readonly RANGES = RANGES;
   protected readonly days = signal(14);
@@ -86,7 +89,19 @@ export class InsightsPage {
   );
 
   constructor() {
-    this.reload();
+    this.open();
+  }
+
+  /** Loads everything; a link to a circuit (#hk1) then jumps to its daily runtime. */
+  private async open(): Promise<void> {
+    this.loadCheck();
+    await Promise.all([this.loadInsights(), this.loadHistory()]);
+    const id = this.fragment;
+    if (!id?.startsWith('hk')) return;
+    afterNextRender(
+      () => (document.getElementById(id) ?? document.getElementById('circuit-days'))?.scrollIntoView(),
+      { injector: this.injector },
+    );
   }
 
   protected setDays(d: number): void {
@@ -97,12 +112,6 @@ export class InsightsPage {
   protected setRange(ms: number): void {
     this.rangeMs.set(ms);
     this.loadHistory();
-  }
-
-  protected reload(): void {
-    this.loadInsights();
-    this.loadHistory();
-    this.loadCheck();
   }
 
   private async loadCheck(): Promise<void> {

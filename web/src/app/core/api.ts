@@ -59,6 +59,8 @@ export class BoilerService {
   // Heating circuits (0-based) the dashboard should show, from the server config.
   // An empty list means "all" (resolved in the overview).
   readonly circuits = computed(() => this.snapshot.value().circuits ?? []);
+  // Circuits left out of the dashboard only; the other pages still show them.
+  readonly hiddenCircuits = computed(() => this.snapshot.value().hiddenCircuits ?? []);
   // User-set circuit names from the boiler, keyed by circuit index ("0", "1", …).
   readonly circuitNames = computed(() => this.snapshot.value().circuitNames ?? {});
   // Current program per circuit (HKx01), keyed by circuit index ("0", "1", …).

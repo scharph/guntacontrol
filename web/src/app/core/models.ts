@@ -20,6 +20,7 @@ export interface Snapshot {
   allowWrite: boolean;
   // Heating circuits (0-based) the dashboard should show (overview.circuits in the config).
   circuits?: number[];
+  hiddenCircuits?: number[]; // left out of the dashboard only
   // User-set circuit names from the boiler (HKx11), keyed by circuit index as a string.
   circuitNames?: Record<string, string>;
   // Current program per circuit (HKx01), keyed by circuit index as a string.

@@ -68,6 +68,7 @@ es gibt keine Einzel-Flags mehr. Nur `--config <datei>`, `--data <verzeichnis>` 
 | `allowWrite` | `false` | Steuern überhaupt erlauben |
 | `readOnly` | `true` | Schreibschutz (im UI umschaltbar, wird zurückgeschrieben) |
 | `overview.circuits` | aktive | welche Heizkreise (HK0–HK8) gezeigt werden; leer = nur aktive (konfigurierte, `HPx02 ≠ Kein`) |
+| `overview.hideCircuits` | `[6, 7]` | Heizkreise, die nur in der Übersicht fehlen (Auswertung, Heizkurve und Zeiten zeigen sie weiter); `[]` = keinen ausblenden; ohne Wirkung, wenn `overview.circuits` gesetzt ist |
 | `loxone.udp` | – | UDP-Push an einen Loxone Miniserver (`host:port`) |
 | `loxone.hide` | `[]` | Kanäle (Schlüssel oder Name), die in `/loxone/status` und im UDP-Push fehlen |
 | `loxone.hideUnconnected` | `true` | Platzhalterwerte nicht angeschlossener Fühler (z. B. `Puffermitte=120`) ausblenden, auch in `/loxone/template` (früher Default `false`; zum Weitersenden `hideUnconnected: false` setzen) |
